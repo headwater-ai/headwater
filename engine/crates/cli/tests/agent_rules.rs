@@ -1283,24 +1283,132 @@ fn an_apply_to_that_opens_with_a_yaml_indicator_still_loads_and_holds_every_patt
     }
 }
 
+/// Both verbs on a fresh tree fail on the one `agent_rules` declaration that
+/// `output` gives no path for each source, and the closing sentence names it
+/// and not a source (#2500). The tree must hold no rule file of an earlier
+/// run: that file would be an orphan, which fails the run for another reason.
+fn fails_naming_the_declaration(consumer: &Path, output: &str) -> Ran {
+    let generated = run(consumer, &["generate"]);
+    let checked = run(consumer, &["generate", "--check"]);
+    for ran in [&generated, &checked] {
+        assert_eq!(
+            ran.code,
+            Some(1),
+            "no source gets a rule file, so the run fails\n{ran:?}"
+        );
+        for named in [
+            format!("`projections.{}` ({output})", declared_at(consumer, output)),
+            "`{name}` or `{id}`".to_string(),
+            "`{dir}/AGENTS.md`".to_string(),
+        ] {
+            assert!(
+                ran.err.contains(&named),
+                "the closing sentence names {named}\n{ran:?}"
+            );
+        }
+        for absent in ["Run `headwater generate`", "no rule path of", "source"] {
+            assert!(
+                !ran.err.contains(absent),
+                "the fault is in the declaration, so the sentence does not say {absent:?}\n{ran:?}"
+            );
+        }
+    }
+    generated
+}
+
+/// The index of the declaration with `output`, counted over the `kind:` lines
+/// of the `projections` block of the resolved lock.
+fn declared_at(consumer: &Path, output: &str) -> usize {
+    let lock = read(&consumer.join(".headwater/taxonomy.lock"));
+    let block = lock
+        .split_once("\n  projections:\n")
+        .expect("the lock declares projections")
+        .1;
+    let before = block
+        .split_once(output)
+        .expect("the lock holds the output")
+        .0;
+    before.matches("- kind:").count() - 1
+}
+
 #[test]
 fn an_output_with_no_name_placeholder_is_refused_and_writes_nothing() {
     let root = Root::scratch("no-name");
+    let output = ".github/instructions/all.instructions.md";
     let consumer = beacon_declaring(
         &root,
-        "    - kind: agent_rules\n      for: [standards]\n      output: \".github/instructions/all.instructions.md\"\n      budget: {per_file: 600, aggregate: 8192}\n",
+        &format!("    - kind: agent_rules\n      for: [standards]\n      output: \"{output}\"\n      budget: {{per_file: 600, aggregate: 8192}}\n"),
     );
-    let generated = run(&consumer, &["generate"]);
+    // One standard governs a path, so the declaration has one source and
+    // fails all the same: the next source would take the same file.
+    let generated = fails_naming_the_declaration(&consumer, output);
     assert!(
-        !consumer
-            .join(".github/instructions/all.instructions.md")
-            .exists(),
+        !consumer.join(output).exists(),
         "every source would own one path\n{generated:?}"
     );
     assert!(
         generated.out.contains("names no `{name}`"),
         "the refusal says why\n{generated:?}"
     );
+}
+
+/// The fault is in the declaration, so it fails with no source at all.
+#[test]
+fn an_output_with_no_name_placeholder_fails_where_no_document_is_a_source() {
+    let root = Root::scratch("no-name-no-source");
+    let output = ".github/instructions/all.instructions.md";
+    let consumer = beacon_declaring(
+        &root,
+        &format!("    - kind: agent_rules\n      for: [decisions]\n      output: \"{output}\"\n      budget: {{per_file: 600, aggregate: 8192}}\n"),
+    );
+    fails_naming_the_declaration(&consumer, output);
+
+    // The control: with a placeholder, a declaration with no source passes.
+    let named = Root::scratch("name-no-source");
+    let consumer = beacon_declaring(
+        &named,
+        "    - kind: agent_rules\n      for: [decisions]\n      output: \".github/instructions/{name}.instructions.md\"\n      budget: {per_file: 600, aggregate: 8192}\n",
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(
+        !consumer.join(".github/instructions").exists(),
+        "no decision governs a path\n{generated:?}"
+    );
+}
+
+/// A refused declaration costs no other projection its files, and a run with
+/// a source that has no path of its own as well names both faults.
+#[test]
+fn a_refused_output_stops_no_other_rule_file_and_is_named_beside_an_unserved_source() {
+    let root = Root::scratch("no-name-beside");
+    let output = ".github/instructions/all.instructions.md";
+    let consumer = beacon_declaring(
+        &root,
+        &format!("    - kind: agent_rules\n      for: [standards]\n      output: \"{output}\"\n      budget: {{per_file: 600, aggregate: 8192}}\n{PROJECTION}"),
+    );
+    let generated = fails_naming_the_declaration(&consumer, output);
+    assert!(
+        consumer.join(RULE).is_file(),
+        "the other declaration is still written\n{generated:?}"
+    );
+
+    write(
+        &consumer.join("docs/standards/v2/api-design.md"),
+        &read(&consumer.join("docs/standards/api-design.md"))
+            .replace("id: SCR-STD-api-design", "id: SCR-STD-api-design-v2"),
+    );
+    let both = run(&consumer, &["generate"]);
+    assert_eq!(both.code, Some(1), "{both:?}");
+    for named in [
+        format!(
+            "`projections.{}` ({output})",
+            declared_at(&consumer, output)
+        ),
+        "`docs/standards/api-design.md`, `docs/standards/v2/api-design.md`".to_string(),
+    ] {
+        assert!(both.err.contains(&named), "{named}\n{both:?}");
+    }
 }
 
 /// [AI integration](../../../../docs/spec/ai-integration.md): a pointer to a document that nobody accepted says so beside the
@@ -3404,27 +3512,30 @@ fn a_symlinked_agents_file_is_yielded_and_not_followed() {
     assert_eq!(checked.code, Some(0), "{checked:?}");
 }
 
-/// `{dir}` is admitted only as the whole template `{dir}/AGENTS.md`, so
-/// `{dir}/CLAUDE.md` is refused with a reason that cites HW-DR-0140, and
-/// writes nothing.
+/// `{dir}` is admitted only as the whole template `{dir}/AGENTS.md`, so any
+/// other template that holds it is refused with a reason that cites
+/// HW-DR-0140, writes nothing and fails the run. `{dir}/{name}.md` does name
+/// each source, and it fails too, because no source gets a file (#2500).
 #[test]
 fn a_dir_output_with_another_file_name_is_refused() {
-    let root = Root::scratch("agents-claude");
-    let consumer = beacon_declaring(
-        &root,
-        "    - kind: agent_rules\n      for: [standards]\n      output: \"{dir}/CLAUDE.md\"\n      budget: {per_file: 4096, aggregate: 16384}\n",
-    );
-    let generated = run(&consumer, &["generate"]);
-    assert!(
-        !consumer.join("src/api/CLAUDE.md").exists(),
-        "{generated:?}"
-    );
-    assert!(
-        generated
-            .out
-            .contains("HW-DR-0140 admits it only as the whole"),
-        "{generated:?}"
-    );
+    for (label, output, unwritten) in [
+        ("agents-claude", "{dir}/CLAUDE.md", "src/api/CLAUDE.md"),
+        ("agents-name", "{dir}/{name}.md", "src/api/api-design.md"),
+    ] {
+        let root = Root::scratch(label);
+        let consumer = beacon_declaring(
+            &root,
+            &format!("    - kind: agent_rules\n      for: [standards]\n      output: \"{output}\"\n      budget: {{per_file: 4096, aggregate: 16384}}\n"),
+        );
+        let generated = fails_naming_the_declaration(&consumer, output);
+        assert!(!consumer.join(unwritten).exists(), "{generated:?}");
+        assert!(
+            generated
+                .out
+                .contains("HW-DR-0140 admits it only as the whole"),
+            "{generated:?}"
+        );
+    }
 }
 
 /// `aggregate` bounds every per-directory file together, and the prune drops

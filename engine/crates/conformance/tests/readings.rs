@@ -1010,3 +1010,78 @@ fn a_delivered_entry_that_the_plan_refuses_is_a_gap_and_an_accepted_one_is_not()
     assert_eq!(projections_current(&root, &accepted), Verdict::Met);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// An `agent_rules` declaration that gives no source a path, and a source with
+/// no path of its own, are gaps with no drifted path. The gap names each one,
+/// and it does not count zero projections (#2500).
+#[test]
+fn a_declaration_or_a_source_that_gets_no_rule_file_is_a_gap_that_names_it() {
+    let root = scratch("projection-pathless");
+    let pathless = headwater_generate::Plan {
+        pathless: vec![headwater_generate::Pathless {
+            index: 3,
+            output: ".claude/rules/all.md".to_string(),
+        }],
+        ..Default::default()
+    };
+    let unserved = headwater_generate::Plan {
+        unserved: vec!["docs/specs/a/technical.md".to_string()],
+        ..Default::default()
+    };
+    let declaration = "`projections.3` (.claude/rules/all.md)";
+    let source = "docs/specs/a/technical.md";
+
+    let detail = gap(&projections_current(&root, &pathless));
+    assert!(detail.contains(declaration), "{detail}");
+    assert!(
+        detail.contains("`headwater generate` fails until"),
+        "the fix line of the rule says to run it\n{detail}"
+    );
+    assert!(!detail.contains("not what this corpus"), "{detail}");
+    let detail = gap(&projections_current(&root, &unserved));
+    assert!(detail.contains(source), "{detail}");
+    assert!(
+        detail.contains("`headwater generate` fails until"),
+        "the fix line of the rule says to run it\n{detail}"
+    );
+    assert!(!detail.contains("not what this corpus"), "{detail}");
+
+    // Beside a drifted path, the count is of the drifted paths alone.
+    let all = headwater_generate::Plan {
+        orphaned: vec![headwater_generate::Orphaned {
+            path: "docs/stale-index.md".to_string(),
+            kind: Some("shelf_index".to_string()),
+            declined: None,
+        }],
+        unserved: unserved.unserved.clone(),
+        ..pathless.clone()
+    };
+    let detail = gap(&projections_current(&root, &all));
+    assert!(detail.starts_with("1 projection is"), "{detail}");
+    for named in ["docs/stale-index.md", declaration, source] {
+        assert!(detail.contains(named), "{named}\n{detail}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A failure that names no path is a gap that says what failed, and not a
+/// count of zero projections.
+#[test]
+fn a_failure_with_no_path_is_a_gap_that_carries_the_closing_sentence() {
+    let root = scratch("projection-no-path");
+    let ambiguous = headwater_generate::Plan {
+        ambiguous_arms: vec![headwater_generate::AmbiguousArms {
+            selection: "sha256:0".to_string(),
+            model: "model-a".to_string(),
+            served_version: "1".to_string(),
+            present: vec!["docs/probe-runs/present.md".to_string()],
+            absent: vec!["docs/probe-runs/absent.md".to_string()],
+            components: Vec::new(),
+        }],
+        ..Default::default()
+    };
+    let detail = gap(&projections_current(&root, &ambiguous));
+    assert!(detail.contains("Retire the stale"), "{detail}");
+    assert!(!detail.contains("0 projections"), "{detail}");
+    let _ = std::fs::remove_dir_all(&root);
+}

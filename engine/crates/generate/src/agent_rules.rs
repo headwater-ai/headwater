@@ -92,6 +92,15 @@
 //! joins [`Plan::unserved`], which fails `generate` and `generate --check`
 //! alike, so a gate never stays green while a source gets no file.
 //!
+//! # An output that gives no source a path
+//!
+//! An output that names neither `{name}` nor `{id}`, or that holds `{dir}` in
+//! a template other than `{dir}/AGENTS.md`, is no template for one file for
+//! each source, so [`measure`] refuses the declaration and no source gets a
+//! file. [`emit`] records it in [`Plan::pathless`], which fails the run as
+//! [`Plan::unserved`] does, whatever the number of sources
+//! ([HW-DR-0211](../../../../docs/decisions/0211-an-agent-rules-output-that-gives-no-source-a-path-fails-generate.md)).
+//!
 //! # Two declarations on one path
 //!
 //! The reader refuses two declarations with one template. Two templates that
@@ -123,7 +132,8 @@
 use crate::copy::{self, section};
 use crate::profile::Admission;
 use crate::{
-    label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
+    label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Pathless, Plan, Projections,
+    Unwritten,
 };
 use headwater_census::census::Census;
 use headwater_census::harness::{DIRECTORY_FILE, RULE_DIRECTORIES};
@@ -423,7 +433,7 @@ pub struct Measured {
 ///
 /// `Err` where the output names neither `{name}` nor `{id}` and is not
 /// `{dir}/AGENTS.md`, or holds `{dir}` in any other template, which is no
-/// measurement at all.
+/// measurement at all. [`emit`] fails the run on either one.
 pub fn measure(
     surface: &Surface<'_>,
     census: &Census,
@@ -1378,6 +1388,12 @@ pub(crate) fn emit(
     let measured = match result {
         Ok(measured) => measured,
         Err(refused) => {
+            // Both refusals of `measure` meet here, so neither one can leave
+            // the run green (#2500).
+            plan.pathless.push(Pathless {
+                index,
+                output: declaration.output.clone(),
+            });
             plan.unwritten.push(refused);
             return;
         }

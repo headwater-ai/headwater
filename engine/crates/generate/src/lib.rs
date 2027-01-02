@@ -2495,6 +2495,12 @@ pub struct Plan {
     /// [`Unwritten`] that says why. A source here gets no file, so the run
     /// fails, without and with `--check` (HW-DR-0171).
     pub unserved: Vec<String>,
+    /// The `agent_rules` declarations whose output gives no source a path, so
+    /// none of their sources gets a file. Each is also named by an
+    /// [`Unwritten`] that says why. The fault is in the declaration, so it is
+    /// here with no source at all, and it fails the run as
+    /// [`Plan::unserved`] does (HW-DR-0211).
+    pub pathless: Vec<Pathless>,
     /// Every path a `site_nav` output names, in the order it names them, as a
     /// path from the repository root. `headwater site` reads this rather than
     /// the YAML a nav writes, so the verb and the file hold one list. Empty for
@@ -3280,6 +3286,24 @@ pub struct Wrote {
     pub digest: Option<String>,
 }
 
+/// An `agent_rules` declaration whose output gives no source a path. See
+/// [`Plan::pathless`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pathless {
+    /// The index of the declaration in `projections`.
+    pub index: usize,
+    /// The output as declared.
+    pub output: String,
+}
+
+impl Pathless {
+    /// The declaration by its address and its output, as every message names
+    /// it.
+    pub fn named(&self) -> String {
+        format!("`projections.{}` ({})", self.index, self.output)
+    }
+}
+
 /// What a run of the verb did.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -3320,6 +3344,9 @@ pub struct Report {
     /// write still writes every other file (HW-DR-0171). See
     /// [`Plan::unserved`].
     pub unserved: Vec<String>,
+    /// Carried from the plan. An error on the terms of
+    /// [`Report::unserved`]. See [`Plan::pathless`].
+    pub pathless: Vec<Pathless>,
     /// Whether this run wrote anything, or only compared.
     pub checked: bool,
     /// `--check` only: the committed artifacts name an emitter set that is not
@@ -3345,13 +3372,14 @@ pub struct Report {
 
 impl Report {
     pub fn has_errors(&self) -> bool {
-        self.halts() || !self.unserved.is_empty()
+        self.halts() || !self.unserved.is_empty() || !self.pathless.is_empty()
     }
 
-    /// Every term of [`Report::has_errors`] but [`Report::unserved`], which
-    /// is what stops [`write_settled`] from writing another pass. A source
-    /// with no path of its own fails the run and does not stop the passes,
-    /// because another pass can still settle every other file.
+    /// Every term of [`Report::has_errors`] but [`Report::unserved`] and
+    /// [`Report::pathless`], which is what stops [`write_settled`] from
+    /// writing another pass. A source with no path of its own, or a
+    /// declaration that gives no source one, fails the run and does not stop
+    /// the passes, because another pass can still settle every other file.
     fn halts(&self) -> bool {
         self.producer.is_some()
             || self.unsettled.is_some()
@@ -3366,14 +3394,16 @@ impl Report {
     /// Whether a write or a publish run refuses before its first write
     /// (#1466 for `generate`, #1510 for `headwater export`).
     ///
-    /// These are the seven terms of [`Report::has_errors`] that a run knows
-    /// before it writes a file. A path that the engine cannot read (`Unread`,
+    /// These are the terms of [`Report::has_errors`] that a run knows before it
+    /// writes a file and that leave the tree as it is. A path that the engine cannot read (`Unread`,
     /// #2603) is one of the verdicts that a run gives before it writes, so it
-    /// adds no term. The other six are not here: `producer`,
+    /// adds no term. The others are not here: `producer`,
     /// `Differs` and `Missing` are `--check` only, and a `Failed` write, an
     /// unsettled run and a refusal on a later pass can only follow a write, as
-    /// [`write_settled`] says. A refusal whose state releases it is not a
-    /// refusal of the run, so it does not stop the write.
+    /// [`write_settled`] says. `unserved` and `pathless` are known before the
+    /// write and cost no other projection its file, so they stop none. A
+    /// refusal whose state releases it is not a refusal of the run, so it does
+    /// not stop the write.
     pub fn refuses_before_writing(&self) -> bool {
         !self.ambiguous_arms.is_empty()
             || !self.defective_arms.is_empty()
@@ -3497,27 +3527,15 @@ impl Report {
             ));
         }
         // Before the drift sentences, because a second run of this verb
-        // writes these sources no more than this one did (HW-DR-0171).
-        if !self.unserved.is_empty() {
-            let named: Vec<String> = self
-                .unserved
-                .iter()
-                .map(|source| format!("`{source}`"))
-                .collect();
-            let (count, them) = match named.len() {
-                1 => ("1 source".to_string(), "it"),
-                n => (format!("{n} sources"), "them"),
-            };
-            return Some(format!(
-                "an `agent_rules` output gives {count} no rule path of {} own, so no file is \
-                 written for {them}: {}. The line under each path above says why. Change the \
-                 output template, for example with `{{folder}}` or `{{id}}`, or rename a source",
-                match named.len() {
-                    1 => "its",
-                    _ => "their",
-                },
-                named.join(", ")
-            ));
+        // writes these sources no more than this one did (HW-DR-0171,
+        // HW-DR-0211). A run can hold both faults, and each has its own
+        // remedy, so it names both.
+        let undeliverable: Vec<String> = [self.pathless_sentence(), self.unserved_sentence()]
+            .into_iter()
+            .flatten()
+            .collect();
+        if !undeliverable.is_empty() {
+            return Some(undeliverable.join(". Also, "));
         }
         // Before the drift sentences, because a refused entry is a statement
         // of the declaration that the tree does not bear out. No marked file
@@ -3559,6 +3577,50 @@ impl Report {
              `headwater generate` and commit the result"
         };
         Some(sentence.to_string())
+    }
+
+    /// The half of [`Report::sentence`] for the sources with no path of
+    /// their own, or `None` where there is none.
+    fn unserved_sentence(&self) -> Option<String> {
+        if self.unserved.is_empty() {
+            return None;
+        }
+        let named: Vec<String> = self
+            .unserved
+            .iter()
+            .map(|source| format!("`{source}`"))
+            .collect();
+        let (count, them) = match named.len() {
+            1 => ("1 source".to_string(), "it"),
+            n => (format!("{n} sources"), "them"),
+        };
+        Some(format!(
+            "an `agent_rules` output gives {count} no rule path of {} own, so no file is \
+             written for {them}: {}. The line under each path above says why. Change the \
+             output template, for example with `{{folder}}` or `{{id}}`, or rename a source",
+            match named.len() {
+                1 => "its",
+                _ => "their",
+            },
+            named.join(", ")
+        ))
+    }
+
+    /// The half of [`Report::sentence`] for the declarations that give no
+    /// source a path, or `None` where there is none. It counts no source,
+    /// because the fault stands with none.
+    fn pathless_sentence(&self) -> Option<String> {
+        if self.pathless.is_empty() {
+            return None;
+        }
+        let named: Vec<String> = self.pathless.iter().map(Pathless::named).collect();
+        Some(format!(
+            "no rule file is written for {}, because an `agent_rules` output must give each \
+             document a file of its own. The line under each output above says why. Write an \
+             output that holds `{{name}}` or `{{id}}` and no `{{dir}}`, or exactly \
+             `{{dir}}/AGENTS.md`",
+            named.join(", ")
+        ))
     }
 
     /// The report, which states what it did not do as well as what it did.
@@ -3998,6 +4060,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             unserved.dedup();
             unserved
         },
+        pathless: plan.pathless.clone(),
         producer,
         producer_unread,
         ..Report::default()
@@ -4757,8 +4820,10 @@ mod paint_tests {
                 why: delivered::Why::NoPackage,
             }],
             // The report prints no section for it: the closing sentence
-            // names each source, and the unwritten lines say why.
+            // names each source, and the unwritten lines say why. The same
+            // holds for `pathless`.
             unserved: Vec::new(),
+            pathless: Vec::new(),
             checked: true,
             producer: Some(Producer {
                 recorded: 1,
