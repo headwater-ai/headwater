@@ -950,7 +950,9 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
     }
     let author = ["author", "name"];
     assert_eq!(field(MANIFEST, &author), field(COPILOT_MANIFEST, &author));
-    of_two.extend(["agents", "metadata"].map(str::to_string));
+    for of_claude_alone in ["agents", "metadata"] {
+        assert!(of_two.insert(of_claude_alone.to_string()), "{of_two:?}");
+    }
     assert_eq!(of_one, of_two);
     let server = |member: &[&str]| {
         field(
