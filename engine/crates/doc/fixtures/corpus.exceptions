@@ -88,6 +88,16 @@ docs/taxonomies/diataxis-site/fixtures/sources/cockroach/life_of_a_query.md
   1:1: no front matter; a document declares its facets in a `---` block on the first line
 docs/taxonomies/evidence-and-obligation/fixtures/README.md
   1:1: no front matter; a document declares its facets in a `---` block on the first line
+docs/taxonomies/operations/fixtures/README.md
+  1:1: no front matter; a document declares its facets in a `---` block on the first line
+docs/taxonomies/operations/fixtures/sources/gitlab/break-glass-ops-push.md
+  1:1: no front matter; a document declares its facets in a `---` block on the first line
+docs/taxonomies/operations/fixtures/sources/gitlab/delete-projects-manually.md
+  1:1: no front matter; a document declares its facets in a `---` block on the first line
+docs/taxonomies/operations/fixtures/sources/gitlab/walrecv-walg-upgrade.md
+  1:1: no front matter; a document declares its facets in a `---` block on the first line
+docs/taxonomies/operations/fixtures/sources/prometheus-operator/etcdMembersDown.md
+  1:1: no front matter; a document declares its facets in a `---` block on the first line
 docs/taxonomies/requirement-verification/fixtures/README.md
   1:1: no front matter; a document declares its facets in a `---` block on the first line
 docs/taxonomies/standards-spec/fixtures/README.md

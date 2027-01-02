@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The operations taxonomy: the runbook and the playbook of the site-reliability
+# tradition, for a person who operates a running system.
+#
+# An add-only overlay over the base package. doctrine.md states what the
+# tradition is, why each declaration is here, and why a component guide, a host
+# profile and a postmortem are not.
+#
+# It requires no other entry and it writes no namespace. The consumer's overlay
+# declares the namespace of each scheme.
+
+bundle: operations
+extends: headwater/standard@6.1.0
+requires: []
+
+add:
+
+  # `procedure` is the nearest purpose in the library, and `diataxis-site`
+  # holds that address. Criterion 6 refuses a second declaration of it, and a
+  # dependency would bring four kinds and four shelves for one purpose.
+  purposes.operation:
+    intent: take a person who operates a running system from a trigger to a known result
+    answers:
+      - "what do I do when this alert fires"
+      - "how do I carry out this operation"
+
+  # An alert and a procedure are cited by name, from an alert rule or a chat
+  # message, so the identifier carries the slug and not a number.
+  identifier_schemes.runbook_id:
+    pattern: "{namespace}-RUN-{slug}"
+    allocation: minted-once
+  identifier_schemes.playbook_id:
+    pattern: "{namespace}-PLAY-{slug}"
+    allocation: minted-once
+
+  # `Steps` is the heading of the example template of AWS, and the four
+  # headings of a playbook are the template of two public alert repositories.
+  # Finding 1 of doctrine.md states how far each one holds.
+  kinds.runbook:
+    is_a: governed_document
+    purpose: operation
+    write_when: a person carries out an operation on a running system by hand, and no page gives its steps
+    identifier: {scheme: runbook_id}
+    voice: declarative
+    lifecycle: standard
+    sections: {require: [Steps]}
+  kinds.playbook:
+    is_a: governed_document
+    purpose: operation
+    write_when: an alert was added or changed, and the person it reaches has no page that says what it means and what to do
+    identifier: {scheme: playbook_id}
+    voice: declarative
+    lifecycle: standard
+    sections: {require: [Meaning, Impact, Diagnosis, Mitigation]}
+
+  shelves.runbooks:
+    title: Runbooks
+    path: docs/runbooks/**
+    homogeneous: true
+    kind: runbook
+  shelves.playbooks:
+    title: Playbooks
+    path: docs/playbooks/**
+    homogeneous: true
+    kind: playbook

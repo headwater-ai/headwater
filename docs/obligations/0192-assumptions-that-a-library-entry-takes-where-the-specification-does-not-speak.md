@@ -26,12 +26,14 @@ Tier 3 of the [library index's finding rule](../taxonomies/README.md#a-finding-h
 
 **`requirement-verification`, under [What this entry assumed](../taxonomies/requirement-verification/doctrine.md#what-this-entry-assumed) in its doctrine.** Both expectation windows are 90 days, and the number comes from no source. No identifier scheme carries a namespace, as the base declares none for `decision_id`. `volatility: mutable` on `verification_method` is the claim that a criterion changes its method more often than its identity. One requirement is one document, because identity in this language is per document (#2017).
 
+**`operations`, under [Findings](../taxonomies/operations/doctrine.md#findings) in its doctrine.** The two kind names take one side of a disagreement. The Google SRE books and AWS call an alert page a playbook, and two public repositories call it a runbook. A runbook requires one section, `Steps`, which is the heading of one source. Neither identifier scheme carries a namespace, which is the same open pattern (#2985).
+
 ## Obligation
 
-Six questions stand behind the two groups, and each one is a place where the meta-schema has to speak eventually.
+Eight questions stand behind the groups, and each one is a place where the meta-schema has to speak eventually.
 
-A shelf layout has no form for one subdirectory per component. Nothing states when `volatility: stable` is a claim that an entry may make about a facet it declares. The library runs two identifier-scheme patterns, one with a namespace and one without, and no ruling picks between them. An expectation window is a number that an entry invents, and no document says what evidence sets one. Nothing states whether a kind may be named by an acronym where no other kind in the library is. Nothing states how one slot carries two traditions' names, because a facet that no check reads fails the relevance canon.
+A shelf layout has no form for one subdirectory per component. Nothing states when `volatility: stable` is a claim that an entry may make about a facet it declares. The library runs two identifier-scheme patterns, one with a namespace and one without, and no ruling picks between them. An expectation window is a number that an entry invents, and no document says what evidence sets one. Nothing states whether a kind may be named by an acronym where no other kind in the library is. Nothing states how one slot carries two traditions' names, because a facet that no check reads fails the relevance canon. Nothing states which name a kind takes where the sources of one tradition disagree. Nothing states how many sources have to carry a heading before an entry requires it.
 
 ## Discharge
 
-This record discharges when each of the six has an answer in the specification. It discharges the other way when the library index states that an entry takes them as readings. A partial answer discharges nothing, because the tier rule makes this one item by timing rather than by subject.
+This record discharges when each of the eight has an answer in the specification. It discharges the other way when the library index states that an entry takes them as readings. A partial answer discharges nothing, because the tier rule makes this one item by timing rather than by subject.

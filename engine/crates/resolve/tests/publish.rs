@@ -3441,10 +3441,10 @@ fn publisher_reading_a_bundle_kind(scratch: &Scratch, at: &str, ships: bool) -> 
 /// every other resolver rule runs after it, through `rules::publishable`, with
 /// one clause deferred: `identifier_integrity` refuses a scheme that declares no
 /// namespace, and a package leaves the namespace to the corpus that adopts it.
-/// Measured on `8f29580`, this repository's own package carries **14** of those
-/// over its widest set of eight bundles, one for each of its 14 schemes, and
-/// **zero** findings of any other rule. The doc comment on `rules::publishable`
-/// carries the whole measurement, and
+/// Measured on 2027-01-02, this repository's own package at 6.1.0 carries **16**
+/// of those over its widest set of nine bundles, one for each of its 16
+/// schemes, and **zero** findings of any other rule. The doc comment on `rules::publishable`
+/// carries the first measurement in full, and
 /// `a_package_that_breaks_a_resolver_rule_other_than_referential_integrity_does_not_publish`
 /// below is the case for a rule other than this one.
 #[test]
@@ -3708,7 +3708,7 @@ fn a_publish_defers_an_absent_namespace_and_reads_the_pattern_under_it() {
 /// in `founded.rs` pins — and the payload check reads `.taxonomy` and discards
 /// it, so the order-dependent output never reaches a verdict.
 ///
-/// The eight bundles of this repository are the set, because a pair cut down to
+/// The nine bundles of this repository are the set, because a pair cut down to
 /// what one case needs would commute for reasons that say nothing about a real
 /// bundle tree.
 #[test]
@@ -3734,7 +3734,7 @@ fn the_order_the_shipped_bundles_are_read_in_decides_nothing() {
     names.sort();
     assert_eq!(
         names.len(),
-        8,
+        9,
         "the bundle set this case runs over: {names:?}"
     );
 

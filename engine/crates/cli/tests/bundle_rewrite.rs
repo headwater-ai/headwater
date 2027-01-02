@@ -170,7 +170,7 @@ fn a_consumer_of_a_bundle_that_overrides_or_removes_does_not_resolve_and_the_loc
     let root = Root::new("bundle-rewrite-resolve");
     claim_the_one_decision(&root);
 
-    // The control: the eight shipped bundles hold no rewrite, so the root as
+    // The control: the nine shipped bundles hold no rewrite, so the root as
     // copied resolves with no refusal.
     let ran = root.run(&["taxonomy", "resolve"]);
     assert_eq!(ran.code, Some(0), "{ran:?}");

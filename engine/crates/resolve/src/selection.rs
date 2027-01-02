@@ -28,10 +28,10 @@
 //! of what a selection lacks, and this module does not read it. Three
 //! measurements are why the label is not the answer here anyway.
 //!
-//! 1. **The label is optional, and most publishers leave it empty.** Five of the
-//!    eight bundles this repository's own package ships declare `requires: []`:
-//!    `brd-prd`, `diataxis`, `diataxis-site`, `evidence-and-obligation` and
-//!    `standards-spec`. Only `design-spec`, `decision-record` and
+//! 1. **The label is optional, and most publishers leave it empty.** Six of the
+//!    nine bundles this repository's own package ships declare `requires: []`:
+//!    `brd-prd`, `diataxis`, `diataxis-site`, `evidence-and-obligation`,
+//!    `operations` and `standards-spec`. Only `design-spec`, `decision-record` and
 //!    `requirement-verification` name anything. A derivation works
 //!    on a third-party package whose author never wrote the key.
 //! 2. **The label is unread, so no rule reports one that is wrong.** The three

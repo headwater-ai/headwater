@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 6.0.0
+version: 6.1.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"

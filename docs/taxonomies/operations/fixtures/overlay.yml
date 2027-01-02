@@ -1,0 +1,12 @@
+# The whole consumer overlay of the public corpus: a namespace for each scheme
+# that a selection of `operations` alone leaves without one. fixtures/README.md
+# says how a run reaches it.
+add:
+  identifier_schemes.decision_id.namespace: OPS
+  identifier_schemes.runbook_id.namespace: OPS
+  identifier_schemes.playbook_id.namespace: OPS
+
+# From 6.0.0 the base reads the style of prose by default (HW-DR-0203). The
+# run measures structure, and the authors of these pages wrote them for other
+# rules, so the default is off here.
+remove: [kinds.governed_document.language]
