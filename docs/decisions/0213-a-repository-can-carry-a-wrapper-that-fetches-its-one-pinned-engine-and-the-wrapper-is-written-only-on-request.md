@@ -46,7 +46,7 @@ Three facts set the form of the answer.
 
 ### The necessity test, and why this script can ship
 
-**The fetch of the first engine meets the necessity test of HW-DR-0072.** No binary is there to do that work. Without the wrapper, the repository loses this property: on a host with no engine, a fresh clone fetches and runs the exact bytes that the repository reviewed.
+**The fetch of the first engine meets the necessity test of HW-DR-0072.** No binary is there to do that work. Without the wrapper, the repository loses one property. With it, on a host with no engine, a fresh clone fetches and runs the exact bytes that the repository reviewed.
 
 The install script does not give that property. The site serves its current text. It selects a release when it runs, unless the person names one. It reads each digest on the day of the install, and no digest comes from the repository. A person who needs only a release that fits uses the install script. Convenience is not the ground of this ruling. The list of HW-DR-0072 gets a second entry and stays closed.
 
@@ -135,7 +135,7 @@ The line also does not say that the hooks then work. The hook entries that a rep
 ### What the digest protects, and what it does not
 
 - **To run `./headwaterw` is to trust the repository**, as with `make`, `mvnw` or an npm script. The digest does not protect a person from the repository that carries it.
-- **The digest protects against a change after the pin.** It finds a changed archive, a changed index and a changed network path. It also finds a changed release, on a host that does not keep a release immutable.
+- **The digest protects against a change after the pin.** It finds a changed archive, a changed index and a changed network path. GitHub keeps each release immutable, and the digest is a second guard against a changed one.
 - **The digest does not protect the day of the pin.** The verb takes it from the index and reads no attestation. A person who reviews the pull request can compare it with the release page, or with the attestation that GitHub signs. The attestation joins the archive to the tag, and it does not say how the archive was built.
 - **A build that is already in the folder is trusted by its name and its `--version`.** The digest is the digest of the archive, so the wrapper cannot compare it with the unpacked program. On such a host, the wrapper does not prove that the program is the reviewed one. A program that can write in that folder already runs as the person.
 - **A pull request from a stranger can change the script, and CI then runs the changed script.** That is true of each script that CI runs.
