@@ -41,8 +41,8 @@ Install the engine once. The block below downloads the release archive for Linux
 
 ```sh
 mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.22.0/headwater-v0.22.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.22.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.23.0/headwater-v0.23.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.23.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
 ```
 
 On another machine, follow [the install page](https://headwater.tools/install/) in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.
@@ -51,7 +51,7 @@ On another machine, follow [the install page](https://headwater.tools/install/) 
 
 If your shell cannot find `headwater`, run the binary as `~/.local/bin/headwater`, or add `~/.local/bin` to your `PATH` and open a new shell.
 
-This installs version 0.22.0 of the engine. It does not install a **taxonomy**, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
+This installs version 0.23.0 of the engine. It does not install a **taxonomy**, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
 
 ## Steps
 
@@ -480,14 +480,14 @@ headwater route "why do we keep attempts in postgres"
 ```
 route "why do we keep attempts in postgres"
   terms why do we keep attempts in postgres
-  distinctive why do we keep attempts in postgres
+  distinctive keep attempts postgres
   purpose behavior 3
   purpose rationale 3
   docs/decisions/0001-store-attempts-in-postgres.md — The queue keeps every
     delivery attempt in Postgres. [asserted: nobody accepted this document]
     [draft: replaced by ACME-DR-0002,
     docs/decisions/0002-deliver-at-least-once.md]
-    matched attempts in postgres, rank 1 of 1
+    matched attempts postgres, rank 1 of 1
 ```
 
 **Check.** The pointer line names `docs/decisions/0001-store-attempts-in-postgres.md`. The line under it names the words of your question that reached that document.
