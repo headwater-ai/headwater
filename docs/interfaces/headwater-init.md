@@ -370,7 +370,7 @@ The step decides each path before it writes or deletes one:
 - When a path holds no file, the step writes the file.
 - When a path holds the bytes of this release, the step does not write it. So a second run writes nothing.
 - When another engine wrote the folder and nobody edited it, the step writes this release over it. It deletes each file that the manifest of the earlier set records and that this release does not have.
-- When somebody edited a file of the set, the step names the file, writes and deletes nothing, and exits 1. It does the same when the manifest names another plugin.
+- When somebody edited a file of the set, the step names the file, writes and deletes nothing, and exits 1. It does the same when `.claude-plugin/plugin.json` names another plugin.
 - The step never writes or deletes through a symbolic link below `<dir>`. It names the link and exits 1.
 
 The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) does. It keeps each other file of the folder, such as a README or a copy of a skill that the manifest does not record, and names it. A `hooks/lib.local.sh` that you add to the folder [extends the hooks](headwater-hook.md#the-entries-of-the-plugin).
@@ -433,7 +433,7 @@ The command reads no environment variable. When it binds a repository, and under
 | `.claude/skills/headwater-*/SKILL.md`, `.agents/skills/headwater-*/SKILL.md`, `.claude/agents/headwater-maintainer.md`, `.github/agents/headwater-maintainer.agent.md`, `.claude/settings.json`, `.github/hooks/headwater.json` and `.mcp.json` | Under `--harness`, read, and written where [the harness step](#the-harness-step) permits. A skill, an agent file or a hook entry that [the selection](#one-agent-tool) leaves out can be removed. Under `--check`, read and not written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter --> |
 | the six hook scripts of an earlier release under `.claude/hooks/` | Under `--harness`, read, and removed where [the step wrote them](#the-hook-scripts-of-an-earlier-release). Under `--check`, read. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files an earlier release wrote into the repository of the adopter --> |
 | `.claude/hooks/lib.local.sh` | Under `--harness` with the `copilot-cli` selection, looked for and named in one line, as [one agent tool](#one-agent-tool) states. Never read and never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to extend the hooks --> |
-| the nine files of [the plugin](#the-agent-plugin) under `<dir>` | Under `--plugin`, read, written and deleted as that section permits. Each other file there is read and not changed. Under `--check`, all are read. |
+| the eleven files of [the plugin](#the-agent-plugin) under `<dir>` | Under `--plugin`, read, written and deleted as that section permits. Each other file there is read and not changed. Under `--check`, all are read. |
 | `.claude/settings.local.json`, `.codex/hooks.json`, each other `.github/hooks/*.json` and each other script in `.claude/hooks/` | Under `--harness`, read only where the step would remove a hook script. Never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files an earlier release wrote into the repository of the adopter --> |
 
 ## See also
