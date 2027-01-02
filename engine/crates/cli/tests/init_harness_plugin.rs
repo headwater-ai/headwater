@@ -1600,45 +1600,52 @@ fn the_start_of_a_session_names_a_plugin_that_the_pin_does_not_admit() {
     assert!(!said.contains("this plugin is"), "{said}");
 }
 
-/// An engine with no `hook` verb: the plugin names no release to install,
-/// because a pin can refuse it.
+/// An engine with no `hook` verb. An update of the plugin adds no verb to the
+/// engine, so the line first says to install an engine that has it. It names no
+/// release, because a pin can refuse it. The second range admits this plugin
+/// and this engine, so no other line of the plugin helps there.
 #[test]
-fn an_entry_of_the_plugin_for_an_engine_with_no_verb_names_the_update_and_no_release() {
+fn an_entry_of_the_plugin_for_an_engine_with_no_verb_names_an_engine_and_the_update() {
     let plugin = a_plugin("plugin-no-verb");
     let project = a_declared_project("plugin-no-verb-declared");
     let host = Scratch::new("plugin-no-verb-host");
     let refuses = "case $1 in --version) echo 0.16.1; exit 0;; hook) exit 1;; esac";
     let path = a_stub(&host.0, refuses);
-    pinned(&project.0, "engine: \">=0.16 <0.17\"\n");
     let mut held = 0;
-    for entry in &entries(&plugin.0) {
-        if !["write", "review"].contains(&entry.moment) {
-            continue;
-        }
-        for (more, update, other) in [
-            (&[][..], CLAUDE_UPDATE, COPILOT_UPDATE),
-            (&[("COPILOT_CLI", "1")][..], COPILOT_UPDATE, CLAUDE_UPDATE),
-        ] {
-            let output = run_entry(&plugin.0, &project.0, entry, "{}", &path, more);
-            assert_eq!(output.status.code(), Some(0));
-            assert_eq!(text(&output.stderr), "");
-            let out = text(&output.stdout);
-            assert!(out.contains("has no hook verb, so "), "{out}");
-            assert!(
-                out.contains(&format!(
-                    ". This plugin needs an engine with that verb, so it does not fit a \
-                     repository that asks for an earlier one. When the marketplace of this plugin \
-                     holds a plugin that fits this repository, run {update}.\""
-                )),
-                "{out}"
-            );
-            assert!(!out.contains(other), "{out}");
-            assert!(!out.contains("Install"), "{out}");
-            assert!(headwater_yaml::json::count(&out, &[]).is_some(), "{out}");
-            held += 1;
+    for pin in ["", "engine: \">=0.1\"\n", "engine: \">=0.16 <0.17\"\n"] {
+        pinned(&project.0, pin);
+        for entry in &entries(&plugin.0) {
+            if !["write", "review"].contains(&entry.moment) {
+                continue;
+            }
+            for (more, update, other) in [
+                (&[][..], CLAUDE_UPDATE, COPILOT_UPDATE),
+                (&[("COPILOT_CLI", "1")][..], COPILOT_UPDATE, CLAUDE_UPDATE),
+            ] {
+                let output = run_entry(&plugin.0, &project.0, entry, "{}", &path, more);
+                assert_eq!(output.status.code(), Some(0));
+                assert_eq!(text(&output.stderr), "");
+                let out = text(&output.stdout);
+                assert!(out.contains("has no hook verb, so "), "{out}");
+                assert!(
+                    out.contains(&format!(
+                        ". Install an engine that has that verb and that this repository admits. \
+                         If this repository admits no such engine, this plugin does not fit it. \
+                         When the marketplace of this plugin holds a plugin that fits, run \
+                         {update}.\""
+                    )),
+                    "{pin}{out}"
+                );
+                assert!(!out.contains(other), "{out}");
+                for release in ["Install engine", "Install the release"] {
+                    assert!(!out.contains(release), "{out}");
+                }
+                assert!(headwater_yaml::json::count(&out, &[]).is_some(), "{out}");
+                held += 1;
+            }
         }
     }
-    assert_eq!(held, 3 * 2);
+    assert_eq!(held, 3 * 3 * 2);
 }
 
 /// The lines of the table in `docs/interfaces/headwater-hook.md` for the engine.
