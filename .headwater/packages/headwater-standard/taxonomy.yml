@@ -183,6 +183,13 @@ taxonomy: headwater/standard
 # corpus that binds one gets the findings. `headwater check --fix` writes the
 # 14 replacements, and `remove_from` in the overlay turns a term off.
 #
+# 6.1.0 adds one library entry, `operations`, and removes nothing, so it is a
+# minor. The base taxonomy is unchanged. The entry carries the runbook and the
+# playbook of site-reliability practice, and one purpose for a person who
+# operates a running system. It requires no other entry, and an adopter that
+# does not select it meets nothing. `requires_engine` does not move (#2985).
+# Migration: none.
+#
 # 6.0.0 turns two defaults on (HW-DR-0203). It follows 5.13.1 for an adopter:
 # 5.14.0 states a floor that is too low for `not_after`, so it was never
 # published.
@@ -761,7 +768,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 6.0.0
+version: 6.1.0
 
 purposes:
   rationale:

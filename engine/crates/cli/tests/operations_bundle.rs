@@ -77,7 +77,7 @@ fn run(root: &Path, arguments: &[&str]) -> Ran {
 /// The same run, which has to succeed.
 fn passes(root: &Path, arguments: &[&str]) -> Ran {
     let ran = run(root, arguments);
-    assert_eq!(ran.code, Some(0), "{arguments:?}: {ran:?}");
+    assert_eq!(ran.code, Some(0), "{arguments:?}\n{}\n{}", ran.out, ran.err);
     ran
 }
 
@@ -93,7 +93,8 @@ fn write(path: &Path, text: &str) {
 
 /// A consumer of the package this repository maintains, published the way a
 /// release publishes it, that selects `bundles` with `overlay` as its whole
-/// overlay, vendored and resolved.
+/// overlay, vendored and resolved. An overlay that writes no namespace leaf
+/// gets the one `corpus.namespace` line that `headwater init` proposes.
 fn consumer(root: &Root, bundles: &str, overlay: &str) -> PathBuf {
     let repository = common::repository();
     let artifact = root.0.join("release");
@@ -123,11 +124,16 @@ fn consumer(root: &Root, bundles: &str, overlay: &str) -> PathBuf {
         .find_map(|line| line.strip_prefix("version: "))
         .expect("the manifest declares a version")
         .trim();
+    let namespace = if overlay.contains(".namespace: ") {
+        ""
+    } else {
+        "  namespace: ACME\n"
+    };
     let consumer = root.0.join("consumer");
     write(
         &consumer.join(".headwater/taxonomy.yml"),
         &format!(
-            "taxonomy:\n  package: headwater/standard\n  version: {version}\n  digest: {digest}\n  bundles: [{bundles}]\n  overlay: .headwater/overlay.yml\ncorpus:\n  root: docs\n"
+            "taxonomy:\n  package: headwater/standard\n  version: {version}\n  digest: {digest}\n  bundles: [{bundles}]\n  overlay: .headwater/overlay.yml\ncorpus:\n  root: docs\n{namespace}"
         ),
     );
     write(&consumer.join(".headwater/overlay.yml"), overlay);
@@ -315,10 +321,10 @@ fn the_public_corpus_types_and_only_the_page_with_no_alert_headings_is_refused()
     assert_eq!(missing.len(), 4, "{missing:#?}");
     for heading in PLAYBOOK_SECTIONS {
         assert!(
-            missing.iter().any(
-                |one| one.path == "docs/playbooks/node-raid-disk-failure.md"
-                    && one.message.contains(heading)
-            ),
+            missing
+                .iter()
+                .any(|one| one.path == "docs/playbooks/node-raid-disk-failure.md"
+                    && one.message.contains(heading)),
             "`{heading}` is not reported as missing\n{missing:#?}"
         );
     }
@@ -335,7 +341,10 @@ fn the_public_corpus_types_and_only_the_page_with_no_alert_headings_is_refused()
         found.len()
     );
     for one in &found {
-        println!("{} {} {}: {}", one.severity, one.rule, one.path, one.message);
+        println!(
+            "{} {} {}: {}",
+            one.severity, one.rule, one.path, one.message
+        );
     }
 }
 
@@ -411,7 +420,7 @@ fn the_entry_resolves_beside_every_other_entry() {
         assert!(names.iter().any(|one| one == name), "{names:?}");
     }
     let root = Root::scratch("operations-beside");
-    let consumer = consumer(&root, &names.join(", "), "namespace: ACME\n");
+    let consumer = consumer(&root, &names.join(", "), "add: {}\n");
     passes(&consumer, &["taxonomy", "validate"]);
     passes(&consumer, &["check", "--strict"]);
 }

@@ -1405,7 +1405,7 @@ add:
   # kind ([HW-DR-0056](../docs/decisions/0056-a-language-regime-reaches-prose-through-a-kind-so-the-starter-kit-s-doctrine-carries-the-writing-profile.md)),
   # and this kind is how `ste_house` and the declarative voice reach the
   # doctrine. It requires nothing past the four facets `governed_document`
-  # requires, and it declares no section contract, because the seven entries
+  # requires, and it declares no section contract, because the entries
   # follow no common outline and a contract written now would describe one of
   # them.
   #

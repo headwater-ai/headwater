@@ -26,6 +26,8 @@ Tier 3 of the [library index's finding rule](../taxonomies/README.md#a-finding-h
 
 **`requirement-verification`, under [What this entry assumed](../taxonomies/requirement-verification/doctrine.md#what-this-entry-assumed) in its doctrine.** Both expectation windows are 90 days, and the number comes from no source. No identifier scheme carries a namespace, as the base declares none for `decision_id`. `volatility: mutable` on `verification_method` is the claim that a criterion changes its method more often than its identity. One requirement is one document, because identity in this language is per document (#2017).
 
+**`operations`, under [Findings](../taxonomies/operations/doctrine.md#findings) in its doctrine.** The two kind names take one side of a disagreement. The Google SRE books and AWS call an alert page a playbook, and two public repositories call it a runbook. A runbook requires one section, `Steps`, which is the heading of one source. Neither identifier scheme carries a namespace, which is the same open pattern (#2985).
+
 ## Obligation
 
 Six questions stand behind the two groups, and each one is a place where the meta-schema has to speak eventually.

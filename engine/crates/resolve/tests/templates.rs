@@ -676,7 +676,8 @@ fn every_refusal_branch_has_a_case() {
 /// **A count of them is asserted rather than written down.** Seventeen templates
 /// across six bundles reached this case on the commit that added the sentence,
 /// and twenty across seven once the requirement-verification entry shipped its
-/// three (#2017). Nothing read either number before this assertion, so a
+/// three (#2017), and twenty-two across eight with the two of the operations
+/// entry (#2985). Nothing read either number before this assertion, so a
 /// bundle that shipped no template at all would have left the case green and
 /// the sentence true-looking. The `walked`
 /// assertion below is what holds both, and it fails on the number rather than on
@@ -717,7 +718,7 @@ fn the_library_this_repository_ships_passes_its_own_reader() {
     }
     assert_eq!(
         (walked, carrying),
-        (20, 7),
+        (22, 8),
         "the library this case reads is not the one its doc comment describes"
     );
 

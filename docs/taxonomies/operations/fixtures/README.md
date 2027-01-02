@@ -25,3 +25,43 @@ The test reads this table. Each row names the kind, the pinned file, the path th
 | `runbook` | `sources/gitlab/walrecv-walg-upgrade.md` | `docs/runbooks/walrecv-walg-upgrade.md` | `7eb15bd065927766231ed0415bdd1cac738ca7626a7772689c0f34a2cbe354df` |
 | `runbook` | `sources/gitlab/delete-projects-manually.md` | `docs/runbooks/delete-projects-manually.md` | `d33048970cdc7eb5c08c7c846cc039f454be03327912983a68a5b42a0d77f835` |
 | `runbook` | `sources/gitlab/break-glass-ops-push.md` | `docs/runbooks/break-glass-ops-push.md` | `5b6516acb5de8d7793049258b54aee821b3eb9c4001b2f0615676a64bb88b447` |
+
+No file here is a typed document. The test makes each one at run time: Headwater front matter, then the body of the pinned file, byte for byte. Four of the five Prometheus pages open with the front matter of the Hugo site generator, `title` and `weight`. Their body starts after the closing `---` of it. `etcdMembersDown.md` and the three GitLab pages have no front matter, so their body is the whole file.
+
+**A digest holds the local file and not its origin.** It shows that nobody edited the page here. Nothing in this repository reads the two source repositories again. To confirm a digest, clone the source at the revision above and run `sha256sum` on `content/runbooks/<component>/<page>.md`, or on the path below for a GitLab page.
+
+| Pinned source | Path in the source repository |
+|---|---|
+| `NodeRAIDDegraded.md`, `NodeFilesystemSpaceFillingUp.md`, `NodeRAIDDiskFailure.md` | `content/runbooks/node/` |
+| `etcdMembersDown.md` | `content/runbooks/etcd/` |
+| `KubeNodeNotReady.md` | `content/runbooks/kubernetes/` |
+| `walrecv-walg-upgrade.md` | `docs/patroni/` |
+| `delete-projects-manually.md` | `docs/uncategorized/` |
+| `break-glass-ops-push.md` | `docs/fleet-management/config_management/` |
+
+## How to run it
+
+    cargo test -p headwater-cli --manifest-path engine/Cargo.toml the_public_corpus_types -- --nocapture
+
+The test publishes the package, vendors it into a scratch repository that selects `operations` alone with [`overlay.yml`](overlay.yml), and runs `headwater check --now 2027-01-02`. It prints the findings.
+
+`overlay.yml` holds a namespace for each scheme, and it removes the `default` language regime. These authors wrote for other style rules, and the run measures structure.
+
+## The run
+
+On 2027-01-02, with engine 0.23.0 and `headwater/standard` 6.1.0:
+
+| Denominator | Reading |
+|---|---|
+| Documents under the corpus root | 8 |
+| Typed | 8 of 8: 5 `playbook` and 3 `runbook` |
+| Findings | 6 |
+| Errors | 4, all `section.required.missing` |
+| Warnings | 2, both `voice.forbidden_construction` |
+| Exit status | 0 from `headwater check`, 1 from `headwater check --strict` |
+
+**The four errors are on one page, `docs/playbooks/node-raid-disk-failure.md`.** It is a pointer to another page and has none of the four headings of an alert page. The other seven pages meet the section contract of their kind. The test holds this result.
+
+**The link of that page is not reported.** It is a Hugo shortcode, `{{< ref "./NodeRAIDDegraded.md" >}}`, and the engine does not read it as a path.
+
+**The two warnings are on `docs/runbooks/delete-projects-manually.md`.** The `declarative` voice forbids `future_intent`, and a sentence there says `will be`. It forbids `change_narration`, and a step there verifies that a project `no longer` exists. The second one is a false positive, because the step states a result and not a change of the document. The test holds neither warning, because a later rule of the engine can move them.
