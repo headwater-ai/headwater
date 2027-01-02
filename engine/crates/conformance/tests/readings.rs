@@ -1033,9 +1033,17 @@ fn a_declaration_or_a_source_that_gets_no_rule_file_is_a_gap_that_names_it() {
 
     let detail = gap(&projections_current(&root, &pathless));
     assert!(detail.contains(declaration), "{detail}");
+    assert!(
+        detail.contains("`headwater generate` fails until"),
+        "the fix line of the rule says to run it\n{detail}"
+    );
     assert!(!detail.contains("not what this corpus"), "{detail}");
     let detail = gap(&projections_current(&root, &unserved));
     assert!(detail.contains(source), "{detail}");
+    assert!(
+        detail.contains("`headwater generate` fails until"),
+        "the fix line of the rule says to run it\n{detail}"
+    );
     assert!(!detail.contains("not what this corpus"), "{detail}");
 
     // Beside a drifted path, the count is of the drifted paths alone.

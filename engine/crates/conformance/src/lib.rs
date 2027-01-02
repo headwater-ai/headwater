@@ -1258,13 +1258,14 @@ pub fn projections_current(root: &Path, plan: &headwater_generate::Plan) -> Verd
         let named: Vec<String> = report.pathless.iter().map(|one| one.named()).collect();
         parts.push(format!(
             "no rule file is written for {}, because its output does not give each document a \
-             file of its own",
+             file of its own. `headwater generate` fails until that output changes",
             named.join(", ")
         ));
     }
     if !report.unserved.is_empty() {
         parts.push(format!(
-            "no `agent_rules` output gives a rule path of its own to {}",
+            "no `agent_rules` output gives a rule path of its own to {}. `headwater generate` \
+             fails until the output changes or the source is renamed",
             report.unserved.join(", ")
         ));
     }

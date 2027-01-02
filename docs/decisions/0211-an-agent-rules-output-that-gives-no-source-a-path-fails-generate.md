@@ -50,7 +50,7 @@ The owner answered the question of [#2500](https://github.com/headwater-ai/headw
 
 **The closing sentence names the declaration.** It gives the index, as `projections.<i>`, and the output. It tells the reader to write an output that holds `{name}` or `{id}` and no `{dir}`, or exactly `{dir}/AGENTS.md`. It does not tell the reader to run `headwater generate`, because that run fails again. Where a source of another declaration also has no path of its own, the sentence names the two faults.
 
-**The failure is not a refusal before the first write.** The command writes every other projection and then exits 1, as HW-DR-0171 rules for a source.
+**The failure is not a refusal before the first write.** Where no other failure refuses the run, the command writes every other projection and then exits 1, as HW-DR-0171 rules for a source. A marked file that an earlier run wrote for the declaration, under a different output, is an orphan. An orphan still refuses the run before the first write.
 
 ## Consequences
 
@@ -58,7 +58,7 @@ This record replaces one statement of HW-DR-0171, which is that such a declarati
 
 An adopter with such a declaration goes from a green gate to a red one on the upgrade. That gate passed while the declaration wrote nothing, so no rule file is lost. The remedy is one change to the output.
 
-`headwater conformance` reads `projections.current` as a gap for such a declaration, and the gap names it.
+`headwater conformance` reads `projections.current` as a gap for such a declaration, and the gap names it. The gap also says that `headwater generate` fails until the output changes, because the fix line of that rule tells the reader to run it.
 
 `taxonomy validate` and `taxonomy resolve` still accept the output. The ruling is on `generate`, and a refusal there would stop every verb that reads the lock.
 
