@@ -639,12 +639,14 @@ const UPDATE: &str = concat!(
 );
 
 /// What [`NO_VERB`] advises, and what the plugin says in its place (#2987). The
-/// pin of a repository can refuse the release that wrote the plugin.
+/// pin of a repository can refuse the release that wrote the plugin, so that
+/// line names none. An update of the plugin adds no verb to the engine, so the
+/// engine comes first.
 const ITS_RELEASE: &str = "Install the release of headwater that wrote this hook, or a later one.";
 const THE_PLUGIN: &str =
-    "This plugin needs an engine with that verb, so it does not fit a repository \
-     that asks for an earlier one. When the marketplace of this plugin holds a plugin that fits \
-     this repository, run $hw_x.";
+    "Install an engine that has that verb and that this repository admits. If this repository \
+     admits no such engine, this plugin does not fit it. When the marketplace of this plugin \
+     holds a plugin that fits, run $hw_x.";
 
 /// How `sh` reads the line `engine_source` of the declaration under `hw_root`
 /// with no other program (HW-DR-0189). It leaves `hw_g` empty where the
