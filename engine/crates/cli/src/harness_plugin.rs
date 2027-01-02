@@ -11,13 +11,20 @@
 //! file of the project. [`Place::Plugin`] is where the entries differ from the
 //! ones a repository commits, and one source makes both.
 //!
-//! **The manifest records the folder.** `metadata.headwater` holds a digest of
-//! each other file, and one digest of the manifest itself with that value
-//! blank. So this engine can tell a folder that another engine wrote from one
+//! **Each tool has its own manifest and its own copy of the agent** (#3007).
+//! Claude Code applies `effort` from the agent of a plugin, and the Copilot CLI
+//! warns about it. Claude Code reads [`MANIFEST`] alone, and the `agents` of
+//! that file names [`CLAUDE_AGENT`]. The Copilot CLI reads [`COPILOT_MANIFEST`]
+//! first, which names no agent, so it reads the folder `agents/`.
+//!
+//! **One manifest records the folder.** In [`MANIFEST`], `metadata.headwater`
+//! holds a digest of each other file, and one digest of that manifest with the
+//! value blank. So this engine can tell a folder that another engine wrote from one
 //! that somebody edited, and it can name the file. A digest is no signature:
 //! [`plain`] refuses a recorded path that leaves the folder.
 
 use crate::harness::{installed, version_command, File, Form, Place, HOOK_ENTRIES, SESSION, SET};
+use crate::harness_selection::Tool;
 use crate::split::Printed;
 use headwater_check::paint::visible;
 use headwater_yaml::json::Json;
@@ -27,8 +34,17 @@ use std::path::Path;
 /// is older than the plugin ignores a variable and refuses an unknown flag.
 pub const VARIABLE: &str = "HEADWATER_PLUGIN";
 
-/// The path of the manifest, which the step writes last.
+/// The path of the manifest of Claude Code. It records the folder, so the step
+/// writes it last.
 pub const MANIFEST: &str = ".claude-plugin/plugin.json";
+
+/// The path of the manifest of the Copilot CLI, which looks here before it
+/// looks at [`MANIFEST`].
+const COPILOT_MANIFEST: &str = ".plugin/plugin.json";
+
+/// The path of the agent for Claude Code. It is not in `agents/`, because the
+/// Copilot CLI reads each agent there.
+const CLAUDE_AGENT: &str = "claude-code/headwater-maintainer.md";
 
 const NAME: &str = "headwater";
 const HOOKS: &str = "hooks/hooks.json";
@@ -42,12 +58,18 @@ const OTHERS_AT_MOST: usize = 20;
 pub fn files(version: &str) -> Vec<File> {
     let mut files: Vec<File> = SET
         .iter()
-        .map(|member| File {
-            path: match member.form {
-                Form::Skill => format!("skills/{}/SKILL.md", member.name),
-                Form::Agent => format!("agents/{}.md", member.name),
-            },
-            bytes: installed(member.text),
+        .flat_map(|member| {
+            let of = |path: String, tool| File {
+                path,
+                bytes: installed(&member.rendered(tool, None)),
+            };
+            match member.form {
+                Form::Skill => vec![of(format!("skills/{}/SKILL.md", member.name), None)],
+                Form::Agent => vec![
+                    of(format!("agents/{}.md", member.name), Some(Tool::CopilotCli)),
+                    of(CLAUDE_AGENT.to_string(), Some(Tool::ClaudeCode)),
+                ],
+            }
         })
         .collect();
     files.push(File {
@@ -61,6 +83,10 @@ pub fn files(version: &str) -> Vec<File> {
     files.push(File {
         path: SERVER.to_string(),
         bytes: server(version),
+    });
+    files.push(File {
+        path: COPILOT_MANIFEST.to_string(),
+        bytes: Json::object(identity(version)).render_pretty(),
     });
     recorded(version, files)
 }
@@ -76,19 +102,9 @@ pub fn recorded(version: &str, mut files: Vec<File>) -> Vec<File> {
     files
 }
 
-fn manifest(version: &str, files: &[File], digest: &str) -> String {
-    let each = files
-        .iter()
-        .map(|file| {
-            let digest = headwater_hash::digest(file.bytes.as_bytes());
-            (file.path.clone(), Json::string(digest))
-        })
-        .collect();
-    let record = Json::object([
-        ("digest", Json::string(digest)),
-        ("files", Json::Object(each)),
-    ]);
-    Json::object([
+/// The members that the two manifests share.
+fn identity(version: &str) -> Vec<(&'static str, Json)> {
+    vec![
         ("name", Json::string(NAME)),
         ("version", Json::string(version)),
         (
@@ -104,9 +120,28 @@ fn manifest(version: &str, files: &[File], digest: &str) -> String {
         ),
         ("repository", Json::string(env!("CARGO_PKG_REPOSITORY"))),
         ("license", Json::string(env!("CARGO_PKG_LICENSE"))),
-        ("metadata", Json::object([("headwater", record)])),
-    ])
-    .render_pretty()
+    ]
+}
+
+/// [`MANIFEST`]. Claude Code takes a path of `agents` with `./` alone, and that
+/// member replaces its search of the folder `agents/`.
+fn manifest(version: &str, files: &[File], digest: &str) -> String {
+    let each = files
+        .iter()
+        .map(|file| {
+            let digest = headwater_hash::digest(file.bytes.as_bytes());
+            (file.path.clone(), Json::string(digest))
+        })
+        .collect();
+    let record = Json::object([
+        ("digest", Json::string(digest)),
+        ("files", Json::Object(each)),
+    ]);
+    let agents = vec![Json::string(format!("./{CLAUDE_AGENT}"))];
+    let mut members = identity(version);
+    members.push(("agents", Json::Array(agents)));
+    members.push(("metadata", Json::object([("headwater", record)])));
+    Json::object(members).render_pretty()
 }
 
 /// `hooks/hooks.json`: the entry that compares versions, and then the entries
