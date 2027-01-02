@@ -128,7 +128,8 @@
 # Before each session it runs `tools/run/fast-forward-main.sh` on the tree,
 # which fast-forwards the main checkout, the one the worktree's git dir is
 # nested under, to `origin/main`, and prints `FAST-FORWARD: main at <sha>` or
-# `FAST-FORWARD: skipped, <reason>`. `run-dir.sh start` runs the same script
+# `FAST-FORWARD: skipped, <reason>`. It also rebuilds the engine there when that
+# is older than the sources. `run-dir.sh start` runs the same script
 # for the first session, so the move has one copy (#1997). The move was the
 # integrator's, after each merge, in a serial slot that cost every run one
 # stage's wait per pull request; here it costs nothing. The parent

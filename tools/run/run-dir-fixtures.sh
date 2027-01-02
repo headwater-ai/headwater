@@ -248,6 +248,76 @@ out=$(PATH="$scratch/no-timeout" sh "$root/tools/run/fast-forward-main.sh" "$scr
 same '  and there fast-forward-main.sh still fetches and moves the checkout' \
     "0|FAST-FORWARD: main at $(git -C "$scratch/unbounded" rev-parse --short HEAD)|$(git -C "$scratch/unbounded-writer" rev-parse HEAD)" \
     "$status|$out|$(git -C "$scratch/unbounded" rev-parse HEAD)"
+# After the move, the engine of the main checkout is rebuilt when it is older
+# than the sources, because the hooks count such an engine as none. The stub of
+# `hw-cargo` comes with the move, records its arguments, and writes the engine
+# that STUB_BUILDS names, so no case compiles anything.
+eng="$scratch/engine-main"
+git init -q --bare -b main "$scratch/engine.git"
+git clone -q "$scratch/engine.git" "$scratch/engine-writer" 2>/dev/null
+gitc -C "$scratch/engine-writer" switch -q -c main 2>/dev/null
+mkdir -p "$scratch/engine-writer/engine" "$scratch/engine-writer/tools"
+printf 'engine/target/\n' > "$scratch/engine-writer/.gitignore"
+printf '[workspace.package]\nversion = "0.1.0"\n' > "$scratch/engine-writer/engine/Cargo.toml"
+cat > "$scratch/engine-writer/tools/hw-cargo" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_LOG"
+echo 'noise of cargo on standard output'
+[ -z "${STUB_SLEEP:-}" ] || exec sleep "$STUB_SLEEP"
+[ -n "${STUB_BUILDS:-}" ] || exit 101
+bin="$(cd "$(dirname "$0")/.." && pwd)/engine/target/dev-release/headwater"
+printf '#!/bin/sh\necho "headwater %s"\n' "$STUB_BUILDS" > "$bin"
+chmod +x "$bin"
+STUB
+gitc -C "$scratch/engine-writer" add .gitignore engine tools
+gitc -C "$scratch/engine-writer" commit -q -m first
+gitc -C "$scratch/engine-writer" push -q origin main 2>/dev/null
+git clone -q "$scratch/engine.git" "$eng" 2>/dev/null
+printf '[workspace.package]\nversion = "0.2.0"\n' > "$scratch/engine-writer/engine/Cargo.toml"
+gitc -C "$scratch/engine-writer" commit -q -a -m bump
+gitc -C "$scratch/engine-writer" push -q origin main 2>/dev/null
+at="FAST-FORWARD: main at $(git -C "$scratch/engine-writer" rev-parse --short HEAD)"
+args="build --profile dev-release -p headwater-cli --manifest-path $eng/engine/Cargo.toml --locked"
+again="Run: sh $eng/tools/hw-cargo $args"
+export STUB_LOG="$scratch/stub.log"
+ffe() {
+    : > "$STUB_LOG"
+    out=$(sh "$root/tools/run/fast-forward-main.sh" "$eng" 2>/dev/null); status=$?
+    ran=$(cat "$STUB_LOG")
+}
+ffe
+same 'a main checkout with no built engine is moved, and gets no build' "0|$at|" "$status|$out|$ran"
+mkdir -p "$eng/engine/target/dev-release"
+old_engine() { printf '#!/bin/sh\necho "headwater 0.1.0"\n' > "$eng/engine/target/dev-release/headwater"; chmod +x "$eng/engine/target/dev-release/headwater"; }
+old_engine
+git -C "$eng" reset -q --keep HEAD~1
+STUB_BUILDS=0.2.0 ffe
+same 'a move past a version bump rebuilds the engine of the main checkout, and the output of cargo is not on standard output' \
+    "0|$at
+ENGINE: rebuilt at 0.2.0|$args" "$status|$out|$ran"
+STUB_BUILDS=0.2.0 ffe
+same '  and an engine at the version of the sources is not built again' "0|$at|" "$status|$out|$ran"
+old_engine
+HW_FF_ENGINE=0 STUB_BUILDS=0.2.0 ffe
+same 'HW_FF_ENGINE=0 turns the rebuild off' "0|$at|" "$status|$out|$ran"
+ffe
+same 'a build that fails is said with its command, and the status is still that of the move' \
+    "0|$at
+ENGINE: not rebuilt, the build failed. $again|$args" "$status|$out|$ran"
+STUB_BUILDS=0.1.0 ffe
+same 'a build that leaves an old engine there is not called a rebuild' \
+    "0|$at
+ENGINE: not rebuilt, the build passed and the old engine is still there. $again|$args" "$status|$out|$ran"
+STUB_SLEEP=20 HW_ENGINE_BUILD_TIMEOUT=1 ffe
+same 'a build that hangs stops at its bound, and says so' \
+    "0|$at
+ENGINE: not rebuilt, the build stopped after 1 s. $again|$args" "$status|$out|$ran"
+STUB_BUILDS=0.2.0 ffe
+same 'a checkout that is level with an old engine is repaired by the next call' \
+    "0|$at
+ENGINE: rebuilt at 0.2.0|$args" "$status|$out|$ran"
+unset STUB_LOG
+
 # The shared script on its own: a directory with no main checkout above it is
 # skipped with status 3 and touched nowhere, whether it is in no repository or
 # in a worktree of a bare one.
