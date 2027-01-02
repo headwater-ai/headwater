@@ -17,7 +17,8 @@
 //! written byte names an identifier, a path or a kind of this corpus that the
 //! adopter's lock does not also declare. No written path is an internal file
 //! of this repository. A second run writes nothing, an edited copy is refused
-//! and kept, and a copy an earlier release wrote is replaced.
+//! and kept, and a copy an earlier release wrote is replaced. No written text
+//! calls a British spelling an error without the tag that makes it one (#3010).
 //!
 //! The second half runs `--check` over this repository, which installs the set
 //! the way an adopter does.
@@ -556,6 +557,105 @@ fn a_copy_an_earlier_release_wrote_is_replaced_and_a_copy_with_no_record_is_refu
     assert_eq!(
         std::fs::read_to_string(root.join(path)).expect("reads"),
         earlier_text
+    );
+}
+
+/// Each sentence of a text. A paragraph of a shipped text is one line, so a
+/// read by line would let a tag in one sentence excuse another sentence.
+fn sentences(text: &str) -> Vec<&str> {
+    text.lines()
+        .flat_map(|line| line.split(". "))
+        .filter(|sentence| !sentence.trim().is_empty())
+        .collect()
+}
+
+/// The language that a corpus declares decides which spelling `headwater
+/// check` refuses, so a shipped text that calls a British spelling an error is
+/// false under `en-AU` (#3010, HW-DR-0206).
+#[test]
+fn no_shipped_text_calls_a_british_spelling_an_error_without_the_tag_that_makes_it_one() {
+    // What each of the two skills says instead. Without this half, a text that
+    // drops the rule passes.
+    let rules = [
+        (
+            "headwater-authoring/SKILL.md",
+            "a spelling that the declared language of the corpus refuses \
+             (under the tag `en-US`, a British one such as `behaviour`)",
+        ),
+        (
+            "headwater-taxonomy/SKILL.md",
+            "A contraction, a spelling that the declared language refuses and a \
+             hard-wrapped block are errors on the first ground. The `tag` and the \
+             `spellings` of the language regime decide which spelling that is: \
+             under `en-US`, a British one such as `behaviour` is refused.",
+        ),
+    ];
+
+    let install = a_repository_bound_to_another_taxonomy("spelling-install");
+    succeeded(
+        &headwater(&install.0, &["init", "--harness"]),
+        "the install",
+    );
+    // `--plugin` refuses `--root`, so the helper above cannot call it.
+    let plugin = Scratch::new("spelling-plugin");
+    let folder = plugin.0.join("plugin");
+    succeeded(
+        &Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(["init", "--harness", "--plugin"])
+            .arg(&folder)
+            .current_dir(&plugin.0)
+            .output()
+            .expect("the binary runs"),
+        "the plugin",
+    );
+    let mut of_the_plugin = BTreeSet::new();
+    files_under(&folder, &folder, &mut of_the_plugin);
+
+    // The install holds each of the four skills twice and the agent once.
+    let forms = [
+        ("install", &install.0, harness_files(&install.0), 9, 2),
+        ("plugin", &folder, of_the_plugin, 5, 1),
+    ];
+    let mut wrong = Vec::new();
+    for (form, root, files, texts, copies) in forms {
+        let markdown = files.iter().filter(|path| path.ends_with(".md")).count();
+        assert_eq!(
+            markdown, texts,
+            "the {form} has each skill and the agent: {files:?}"
+        );
+        for path in &files {
+            let text = std::fs::read_to_string(root.join(path)).expect("a shipped file reads");
+            for sentence in sentences(&text) {
+                let lower = sentence.to_lowercase();
+                if (lower.contains("british") || lower.contains("australian"))
+                    && !sentence.contains("`en-US`")
+                {
+                    wrong.push(format!("{form} {path}: {sentence}"));
+                }
+            }
+        }
+        for (skill, rule) in rules {
+            let holding = files
+                .iter()
+                .filter(|path| path.ends_with(skill))
+                .filter(|path| {
+                    std::fs::read_to_string(root.join(path))
+                        .expect("a shipped file reads")
+                        .contains(rule)
+                })
+                .count();
+            if holding != copies {
+                wrong.push(format!(
+                    "{form} {skill}: {holding} of {copies} copies say: {rule}"
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} faults:\n{}",
+        wrong.len(),
+        wrong.join("\n")
     );
 }
 
