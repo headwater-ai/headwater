@@ -544,6 +544,14 @@ $names"
         --facet waiting_on=build \
         --relates 'governs=engine/crates/nowhere/**' --root "$scratch"
 
+    claim 'a governs pattern for the consumers is accepted when it matches nothing' \
+        headwater-authoring/SKILL.md \
+        'The one exception is a `governs` pattern that opens with `{consumer}/`.' \
+        0 'matches nothing here' \
+        "$engine" new obligation_record --title 'A governs edge for the consumers' \
+        --facet waiting_on=build \
+        --relates 'governs={consumer}/**/Nowhere.java' --root "$scratch"
+
     # A shelf with no layout, because a layout that carries the identifier
     # sequence mints a fresh number on every run and so never collides. The
     # evaluations shelf declares none, so a second run at one title lands on the
