@@ -3444,7 +3444,7 @@ fn publisher_reading_a_bundle_kind(scratch: &Scratch, at: &str, ships: bool) -> 
 /// Measured on 2027-01-02, this repository's own package at 6.1.0 carries **16**
 /// of those over its widest set of nine bundles, one for each of its 16
 /// schemes, and **zero** findings of any other rule. The doc comment on `rules::publishable`
-/// carries the whole measurement, and
+/// carries the first measurement in full, and
 /// `a_package_that_breaks_a_resolver_rule_other_than_referential_integrity_does_not_publish`
 /// below is the case for a rule other than this one.
 #[test]

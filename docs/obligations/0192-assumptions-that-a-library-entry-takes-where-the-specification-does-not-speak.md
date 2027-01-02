@@ -30,10 +30,10 @@ Tier 3 of the [library index's finding rule](../taxonomies/README.md#a-finding-h
 
 ## Obligation
 
-Six questions stand behind the two groups, and each one is a place where the meta-schema has to speak eventually.
+Eight questions stand behind the groups, and each one is a place where the meta-schema has to speak eventually.
 
-A shelf layout has no form for one subdirectory per component. Nothing states when `volatility: stable` is a claim that an entry may make about a facet it declares. The library runs two identifier-scheme patterns, one with a namespace and one without, and no ruling picks between them. An expectation window is a number that an entry invents, and no document says what evidence sets one. Nothing states whether a kind may be named by an acronym where no other kind in the library is. Nothing states how one slot carries two traditions' names, because a facet that no check reads fails the relevance canon.
+A shelf layout has no form for one subdirectory per component. Nothing states when `volatility: stable` is a claim that an entry may make about a facet it declares. The library runs two identifier-scheme patterns, one with a namespace and one without, and no ruling picks between them. An expectation window is a number that an entry invents, and no document says what evidence sets one. Nothing states whether a kind may be named by an acronym where no other kind in the library is. Nothing states how one slot carries two traditions' names, because a facet that no check reads fails the relevance canon. Nothing states which name a kind takes where the sources of one tradition disagree. Nothing states how many sources have to carry a heading before an entry requires it.
 
 ## Discharge
 
-This record discharges when each of the six has an answer in the specification. It discharges the other way when the library index states that an entry takes them as readings. A partial answer discharges nothing, because the tier rule makes this one item by timing rather than by subject.
+This record discharges when each of the eight has an answer in the specification. It discharges the other way when the library index states that an entry takes them as readings. A partial answer discharges nothing, because the tier rule makes this one item by timing rather than by subject.
