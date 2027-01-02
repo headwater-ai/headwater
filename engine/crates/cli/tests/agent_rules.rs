@@ -2832,6 +2832,34 @@ fn a_root_in_a_subfolder_writes_each_rule_where_its_harness_reads_it_and_its_pat
         .collect();
     applied.sort_unstable();
     assert_eq!(applied, ["**/*.java", "ctx/src/api/**", "src/api/**"]);
+    assert!(!generated.out.contains("does not state it"), "{generated:?}");
+
+    // As two entries and not one list, the two spellings are one edge. The
+    // second declares none, so the report names the pattern that is lost.
+    let twice = marked.replacen(
+        "[\"src/api/**\", \"{consumer}/src/api/**\", \"{consumer}/**/*.java\"]",
+        "src/api/**\n    - \"{consumer}/src/api/**\"",
+        1,
+    );
+    assert_ne!(twice, marked);
+    write(&source, &twice);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert_eq!(apply_to(&read(&copilot)), "ctx/src/api/**");
+    let said = generated
+        .out
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        said.contains(
+            "governs `{consumer}/src/api/**`, which repeats another target of it and adds no \
+             edge, so `.github/instructions/ctx/api-design.instructions.md` does not state it"
+        ),
+        "{said}"
+    );
+    write(&source, &marked);
+    assert_eq!(run(&consumer, &["generate"]).code, Some(0));
 
     for unread in [".github", ".claude"] {
         assert!(

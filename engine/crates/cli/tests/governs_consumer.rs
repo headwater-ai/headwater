@@ -406,9 +406,12 @@ fn generate_names_each_target_that_a_rule_file_leaves_out() {
     for said in [flat(&wrote.out), flat(&held.out)] {
         for target in ["**/src/main/**", "**/*.gone", "tools/run.py"] {
             for file in [&copilot, &claude] {
+                let how = match target {
+                    "**/src/main/**" => ", which binds nothing here",
+                    _ => " in a list that binds nothing here",
+                };
                 let line = format!(
-                    "governs `{target}`, which binds nothing here, so `{file}` does not state it. \
-                     HW-DR-0210"
+                    "governs `{target}`{how}, so `{file}` does not state it. HW-DR-0210"
                 );
                 assert_eq!(said.matches(&line).count(), 1, "{line}\n{said}");
             }
@@ -416,6 +419,61 @@ fn generate_names_each_target_that_a_rule_file_leaves_out() {
         assert!(!said.contains("no file is written for it"), "{said}");
     }
     assert_eq!(forms(&root).0, "applyTo: \"**/*.py\"");
+}
+
+/// A member of a list that binds nothing can be a target of its own too, and
+/// then the rule file states it, so no line says that the file does not.
+/// Each form of the output reads the same rule.
+#[test]
+fn generate_names_no_target_that_the_rule_file_states() {
+    let relations = format!(
+        "{}    - [\"tools/./run.py\", \"nope.py\"]\n    - [\"{{consumer}}/**/*.go\", \"typo/**\"]\n",
+        governs(&["tools/run.py", "{consumer}/**/*.go", "{consumer}/**"])
+    );
+    let lines = |said: &str| -> Vec<String> {
+        said.split("this source governs `")
+            .skip(1)
+            .map(|line| line.split('`').next().unwrap_or_default().to_string())
+            .collect()
+    };
+    let root = root_with("consumer-stated-too", &relations, COPILOT, true);
+    let said = flat(&ok(root.run(&["generate"])).out);
+    assert_eq!(
+        forms(&root),
+        (
+            "applyTo: \"tools/run.py,**/*.go\"".to_string(),
+            vec!["'tools/run.py'".to_string(), "'**/*.go'".to_string()]
+        )
+    );
+    let left = ["{consumer}/**", "nope.py", "typo/**"];
+    assert_eq!(lines(&said), [left, left].concat(), "{said}");
+    // The one target that has the mark and binds nothing is not told to add it.
+    assert!(
+        said.contains("says why it binds nothing. Correct the target."),
+        "{said}"
+    );
+
+    // No entry of a directory file states a pattern for the consumers that
+    // matches nothing here, so each statement of that pattern is named.
+    let root = root_with("consumer-stated-directory", &relations, CODEX, true);
+    let said = flat(&ok(root.run(&["generate"])).out);
+    assert!(read(&root, "tools/AGENTS.md").contains("`tools/run.py`"));
+    let directory: Vec<String> = lines(&said)
+        .into_iter()
+        .filter(|target| target.contains("run.py"))
+        .collect();
+    assert!(directory.is_empty(), "{said}");
+    assert!(
+        said.contains("governs `nope.py` in a list that binds nothing here, so `AGENTS.md`"),
+        "{said}"
+    );
+    assert!(
+        said.contains(
+            "governs `{consumer}/**/*.go` in a list that binds nothing here, so `AGENTS.md` does \
+             not state it"
+        ),
+        "{said}"
+    );
 }
 
 /// A page that gets no file is named too.
