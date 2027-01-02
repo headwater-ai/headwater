@@ -3,7 +3,8 @@
 
 [HW-DR-0072](../../docs/decisions/0072-the-binary-is-the-only-interface-an-adopter-must-run-and-every-integration-point-outside-it-is-declared.md)
 rules that an adopter reaches the whole governed loop through the binary,
-that git plumbing is the one integration point the necessity test admits,
+that git plumbing is one of the two integration points the necessity test
+admits (the other is the opt-in engine wrapper of HW-DR-0213),
 and that the list grows by a decision record and never by a script. Nothing
 checked that boundary before #933: both real violations on record (#929,
 the change manifest only `.githooks/change-manifest` could write; #930, the
