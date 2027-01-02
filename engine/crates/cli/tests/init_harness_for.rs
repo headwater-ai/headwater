@@ -3585,3 +3585,288 @@ fn a_copy_of_another_skill_from_an_earlier_release_is_not_said_to_lack_the_refer
     );
     succeeded(&scratch.check(), "the check after the step");
 }
+
+/// What the check says last of a repository that enables the plugin.
+const PLUGIN_ENABLED: &str =
+    "the repository enables the plugin `headwater` in .claude/settings.json. This check cannot see \
+     an installed plugin: `headwater init --harness --check --plugin <dir>` checks the folder that \
+     you keep";
+
+/// The line for the files that are not there, `absent` of `total`.
+fn not_judged(absent: usize, total: usize, of: &str) -> String {
+    format!(
+        "{absent} of the {total} files of the harness set{of} are absent or hold no entry of the \
+         step, and this check does not judge them: a repository that enables the plugin needs none \
+         of them\n{PLUGIN_ENABLED}\n"
+    )
+}
+
+/// What the check says last on standard error where a committed copy is wrong.
+const ONE_OR_THE_OTHER: &str =
+    "headwater: a repository uses the committed files or the plugin. To keep the plugin, delete by \
+     hand each committed copy, and each hook entry and server of the step";
+
+fn enabled(scratch: &Scratch, value: &str) {
+    scratch.write(
+        CLAUDE_HOOKS,
+        format!("{{\"enabledPlugins\": {{{value}}}}}\n"),
+    );
+}
+
+/// The two streams of a check, with each line as it was printed.
+fn streams(output: &Output) -> (String, String) {
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    (out(output), error)
+}
+
+/// A repository that enables the plugin commits no file of the set, and that
+/// is no defect (#2987). The check says what it does not judge.
+#[test]
+fn a_check_of_a_repository_that_enables_the_plugin_calls_no_file_absent() {
+    let scratch = Scratch::bound("enabled");
+    for key in ["headwater@acme", "headwater"] {
+        for (tool, total) in [
+            (None, 11),
+            (Some("claude-code"), 7),
+            (Some("copilot-cli"), 7),
+        ] {
+            if let Some(tool) = tool {
+                scratch.select(tool);
+            } else {
+                scratch.write(CONSUMER, DECLARATION);
+            }
+            let of = tool.map_or(String::new(), |tool| format!(" of `{tool}`"));
+            enabled(&scratch, &format!("\"x@y\": false, \"{key}\": true"));
+            let before = scratch.tree();
+            let checked = scratch.check();
+            succeeded(&checked, key);
+            assert_eq!(
+                streams(&checked),
+                (not_judged(total, total, &of), String::new()),
+                "{key} {tool:?}"
+            );
+            assert_eq!(scratch.tree(), before);
+        }
+    }
+}
+
+/// No other value enables the plugin, and the check then gives the output of a
+/// repository with no such member.
+#[test]
+fn a_check_of_a_repository_that_enables_no_such_plugin_says_what_it_said() {
+    let scratch = Scratch::bound("not-enabled");
+    scratch.write(CLAUDE_HOOKS, "{}\n");
+    let today = streams(&scratch.check());
+    assert_eq!(today.0, "");
+    let mut lines: Vec<&str> = today.1.lines().collect();
+    assert_eq!(
+        lines.pop(),
+        Some("headwater: `headwater init --harness` writes the set")
+    );
+    assert_eq!(lines.len(), 11);
+    let lacks = format!("headwater: {CLAUDE_HOOKS} lacks an entry of this release");
+    assert!(lines.contains(&lacks.as_str()), "{lines:?}");
+    let absent = lines.iter().filter(|line| line.ends_with(" is absent"));
+    assert_eq!(absent.count(), 10);
+    for text in [
+        "{\"enabledPlugins\": {\"headwater@acme\": false}}",
+        "{\"enabledPlugins\": {\"headwater@acme\": [\"1.0.0\"]}}",
+        "{\"enabledPlugins\": {\"headwater@acme\": \"true\"}}",
+        "{\"enabledPlugins\": {\"headwater@acme\": null}}",
+        "{\"enabledPlugins\": {\"headwater-x@m\": true}}",
+        "{\"enabledPlugins\": {\"headwaterx\": true}}",
+        "{\"enabledPlugins\": {\"x@headwater\": true}}",
+        "{\"enabledPlugins\": {\"Headwater@m\": true}}",
+        "{\"enabledPlugins\": [\"headwater@acme\"]}",
+        "{\"enabledPlugins\": true}",
+        "{\"headwater@acme\": true}",
+        "{\"x\": {\"enabledPlugins\": {\"headwater@acme\": true}}}",
+    ] {
+        scratch.write(CLAUDE_HOOKS, text);
+        let checked = scratch.check();
+        refused(&checked, text);
+        assert_eq!(streams(&checked), today, "{text}");
+    }
+    // The settings of one person enable it for that person alone.
+    scratch.write(CLAUDE_HOOKS, "{}\n");
+    scratch.write(
+        ".claude/settings.local.json",
+        "{\"enabledPlugins\": {\"headwater@acme\": true}}",
+    );
+    assert_eq!(streams(&scratch.check()), today);
+}
+
+/// Codex reads no plugin, so its files are absent there.
+#[test]
+fn a_check_under_codex_names_each_absent_file_beside_the_plugin() {
+    let scratch = Scratch::bound("enabled-codex");
+    scratch.select("codex");
+    let today = scratch.check();
+    refused(&today, "no file");
+    enabled(&scratch, "\"headwater@acme\": true");
+    let checked = scratch.check();
+    refused(&checked, "no file, beside the plugin");
+    assert_eq!(streams(&checked), streams(&today));
+    assert!(err(&checked).contains("is absent"));
+}
+
+/// A copy that is there is judged beside the plugin as it is with none. No
+/// line advises the run that would write the rest of the set.
+#[test]
+fn a_check_beside_the_plugin_judges_each_copy_that_is_there() {
+    const SWEEP: &str = ".claude/skills/headwater-sweep/SKILL.md";
+    const MCP: &str = ".mcp.json";
+    let scratch = Scratch::installed("enabled-copies");
+    let settings = scratch.read(CLAUDE_HOOKS);
+    let enables = "\"enabledPlugins\": {\"headwater@acme\": true}";
+    let both = settings.replacen('{', &format!("{{{enables},"), 1);
+    scratch.write(CLAUDE_HOOKS, &both);
+
+    // The full set.
+    let checked = scratch.check();
+    succeeded(&checked, "the full set");
+    assert_eq!(
+        streams(&checked),
+        (
+            format!(
+                "the 11 files of the harness set hold the bytes of this release\n{PLUGIN_ENABLED}\n"
+            ),
+            String::new()
+        )
+    );
+
+    // A part of it, and each copy is right.
+    let skill = scratch.read(SWEEP);
+    for path in every_path() {
+        if ![SWEEP, CLAUDE_HOOKS, MCP].contains(&path.as_str()) {
+            std::fs::remove_file(scratch.0.join(path)).expect("removes");
+        }
+    }
+    let part = (not_judged(8, 11, ""), String::new());
+    let checked = scratch.check();
+    succeeded(&checked, "a part of the set");
+    assert_eq!(streams(&checked), part);
+
+    // One copy that is wrong, and each way to be it.
+    let of_0_18 = include_str!("../fixtures/hooks-0.18.0/settings.json").replacen(
+        '{',
+        &format!("{{{enables},"),
+        1,
+    );
+    let one_entry_less = both.replacen("Stop", "Stopped", 1);
+    for (path, wrong, said) in [
+        (
+            SWEEP,
+            skill.replacen("headwater", "edited", 1),
+            format!("{SWEEP} differs from this release, and the step did not write it"),
+        ),
+        (
+            SWEEP,
+            headwater_cli::harness::installed("# An earlier release\n"),
+            format!("{SWEEP} holds an earlier release"),
+        ),
+        (
+            CLAUDE_HOOKS,
+            of_0_18,
+            format!("{CLAUDE_HOOKS} holds a hook entry of an earlier release"),
+        ),
+        (
+            CLAUDE_HOOKS,
+            one_entry_less,
+            format!("{CLAUDE_HOOKS} lacks an entry of this release"),
+        ),
+        (
+            MCP,
+            "{\"mcpServers\": {\"headwater\": {\"command\": \"other\"}}}".to_string(),
+            format!("{MCP} cannot take the entries of this release, because its `headwater`"),
+        ),
+        (
+            MCP,
+            "{not JSON".to_string(),
+            format!("{MCP} cannot take the entries of this release, because the step cannot"),
+        ),
+    ] {
+        let was = scratch.read(path);
+        scratch.write(path, wrong);
+        let before = scratch.tree();
+        let checked = scratch.check();
+        refused(&checked, &said);
+        let (stdout, stderr) = streams(&checked);
+        assert_eq!(stdout, part.0, "{said}");
+        let lines: Vec<&str> = stderr.lines().collect();
+        assert_eq!(lines.len(), 2, "{stderr}");
+        assert!(
+            lines[0].starts_with(&format!("headwater: {said}")),
+            "{stderr}"
+        );
+        assert_eq!(lines[1], ONE_OR_THE_OTHER);
+        assert_eq!(scratch.tree(), before);
+        scratch.write(path, was);
+    }
+
+    // A hook script of an earlier release, unedited and edited.
+    const SCRIPT: &str = ".claude/hooks/intent.sh";
+    let of_0_16 = include_str!("../fixtures/hooks-0.16.1/intent.sh");
+    scratch.write(SCRIPT, of_0_16);
+    let checked = scratch.check();
+    refused(&checked, "a script of an earlier release");
+    assert_eq!(
+        streams(&checked),
+        (
+            part.0.clone(),
+            format!(
+                "headwater: {SCRIPT} is a hook script of an earlier release\n{ONE_OR_THE_OTHER}\n"
+            )
+        )
+    );
+    scratch.write(SCRIPT, of_0_16.replacen("intent", "edited", 1));
+    let checked = scratch.check();
+    refused(&checked, "an edited script of an earlier release");
+    let (stdout, stderr) = streams(&checked);
+    assert_eq!(stdout, part.0);
+    assert!(stderr.contains("that somebody edited"), "{stderr}");
+    assert!(
+        stderr.ends_with(&format!("{ONE_OR_THE_OTHER}\n")),
+        "{stderr}"
+    );
+    std::fs::remove_file(scratch.0.join(SCRIPT)).expect("removes");
+
+    // A JSON file with nothing of the step is no copy.
+    scratch.write(MCP, "{\"mcpServers\": {\"theirs\": {}}}");
+    enabled(&scratch, "\"headwater@acme\": true");
+    std::fs::remove_file(scratch.0.join(SWEEP)).expect("removes");
+    let checked = scratch.check();
+    succeeded(&checked, "two files of the adopter");
+    assert_eq!(streams(&checked), (not_judged(11, 11, ""), String::new()));
+}
+
+/// A copy that the selection leaves out is named, and no line sends the person
+/// to a run that would also write the set.
+#[test]
+fn a_check_beside_the_plugin_names_a_left_out_copy_and_advises_no_write() {
+    let scratch = Scratch::installed("enabled-left-out");
+    for path in set_of("copilot-cli") {
+        // The install with no selection did not write each of them.
+        let _ = std::fs::remove_file(scratch.0.join(path));
+    }
+    let settings = scratch.read(CLAUDE_HOOKS);
+    let enables = "{\"enabledPlugins\": {\"headwater@acme\": true},";
+    scratch.write(CLAUDE_HOOKS, settings.replacen('{', enables, 1));
+    scratch.select("copilot-cli");
+    let checked = scratch.check();
+    succeeded(&checked, "a left-out copy");
+    let (stdout, stderr) = streams(&checked);
+    assert_eq!(stderr, "");
+    let by_hand = "and a repository that enables the plugin does not need it: delete it by hand";
+    for line in [
+        format!("{CLAUDE_AGENT} is there, {by_hand}\n"),
+        format!("{CLAUDE_HOOKS} holds the 7 hook entries of the step, and a repository that enables the plugin does not need them: delete them by hand\n"),
+    ] {
+        assert!(stdout.contains(&line), "{line}{stdout}");
+    }
+    assert!(
+        stdout.ends_with(&not_judged(7, 7, " of `copilot-cli`")),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("`headwater init --harness`"), "{stdout}");
+}
