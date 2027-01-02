@@ -1036,6 +1036,80 @@ fn the_authoring_skill_lets_an_agent_stamp_a_document_it_drafts_where_a_named_hu
     );
 }
 
+/// The body of the `## <heading>` section of `text`.
+fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+    let open = format!("\n## {heading}\n");
+    let start = text
+        .find(&open)
+        .unwrap_or_else(|| panic!("the skill has a `## {heading}` section"))
+        + open.len();
+    let end = text[start..]
+        .find("\n## ")
+        .map_or(text.len(), |at| start + at);
+    &text[start..end]
+}
+
+/// The shipped skills tell an agent to correct the document that its change
+/// made false (#3012). The orient skill once told it to say that the change
+/// departs from the document, and nothing more. In live sessions the agent
+/// then named the false sentence in its answer and left it in the document.
+///
+/// A decision keeps its text, because a changed decision needs a record that
+/// supersedes it. A document that is still true gets no edit. This is a pin on
+/// the text. The pull request of #3012 holds the counts of the sessions.
+#[test]
+fn the_shipped_skills_say_to_correct_a_document_that_a_code_change_made_false() {
+    let read = |name: &str| {
+        let path = format!("engine/crates/cli/harness/skills/{name}/SKILL.md");
+        std::fs::read_to_string(repository().join(path)).expect("the file reads")
+    };
+    let orient = read("headwater-orient");
+    let after = section(&orient, "After you change code");
+    for phrase in [
+        "**The change made a sentence false.** Correct that sentence in the same change",
+        "do not only offer it",
+        "Load the `headwater-authoring` skill",
+        "**The document is a decision record, and the change departs from it.** Keep its text.",
+        "Only a document whose purpose is `rationale` is a decision record",
+        "A specification is not one.",
+        "**Each sentence is still true.** Do not edit the document.",
+        "`headwater-maintainer`",
+    ] {
+        assert!(
+            after.contains(phrase),
+            "the section does not say {phrase:?}: {after}"
+        );
+    }
+    // The two sections that say what a departure owes both send the agent there.
+    for heading in ["Before you change a file", "Before your final answer"] {
+        assert!(
+            section(&orient, heading).contains("do what *After you change code* says"),
+            "`## {heading}` does not send the agent to the section"
+        );
+    }
+
+    let authoring = read("headwater-authoring");
+    let description = authoring
+        .lines()
+        .find(|line| line.starts_with("description: "))
+        .expect("the skill has a description");
+    assert!(
+        description.contains("after a code change that can make a governing document false"),
+        "the description does not name the code change: {description}"
+    );
+    let correct = section(&authoring, "When a code change made a document false");
+    for phrase in [
+        "Change the false sentences and nothing else.",
+        "Do not rewrite a decision record",
+        "A change that leaves each sentence true needs no edit",
+    ] {
+        assert!(
+            correct.contains(phrase),
+            "the section does not say {phrase:?}: {correct}"
+        );
+    }
+}
+
 /// Every skill, agent and command of this repository that opens front matter
 /// has front matter a strict YAML reader loads as a mapping. The Copilot CLI
 /// parses front matter as YAML and drops a file it cannot parse, and this

@@ -1,6 +1,6 @@
 ---
 name: headwater-authoring
-description: Write or revise a governed document in this repository, of any kind its taxonomy declares. Use when asked to record a finding, file a decision, or add a document to the corpus, and when `headwater new` refuses. It calls the engine for what the taxonomy decides and carries the judgment it leaves as hand entry.
+description: Write or revise a governed document in this repository, of any kind its taxonomy declares. Use when asked to record a finding, file a decision, or add a document to the corpus, after a code change that can make a governing document false, and when `headwater new` refuses. It calls the engine for what the taxonomy decides and carries the judgment it leaves as hand entry.
 ---
 
 # Headwater authoring
@@ -48,6 +48,17 @@ The verb marks a field `hand entry` when no declaration determines it. Read its 
 **Write `accepted_by` and `warrant: accepted` on a document you draft only where a named human reviews the pull request before the merge.** The merge is the acceptance, so a stamp on a branch is a proposal that the reviewer accepts with the rest of the change. Where no person will read the document before it merges, for example in a run that merges its own pull request, keep `warrant: asserted` and write no `accepted_by`. An agent that rewrites the body of a document whose `warrant` is `accepted` sets `warrant: asserted` and removes `accepted_by` in the same change, because an acceptance covers the text that the person read. A dated note added below that text, which changes none of it, keeps the acceptance.
 
 **The `status` line opens at the initial state of the kind's regime, and a settled document leaves it before you propose it.** `headwater new` writes the initial state, because a regime opens there. When the conversation has settled the decision, propose the document at the kind's first settled state, for example `current`, and not at `draft`. Keep the initial state only where you ask a reader to comment and not to rely on the document. Follow this rule unless the repository states its own rule, for example in its overlay.
+
+## When a code change made a document false
+
+Correct the document in the change that made it false. The next reader trusts the document, and you know what changed.
+
+1. Read the whole document against the code as it is now. One change can make more than one sentence false, such as a count, a total or an example that depends on the value you changed. The summary is one of the sentences to read.
+2. Change the false sentences and nothing else. State what the code does now, and do not tell the history of the change.
+3. Set the freshness date, such as `last_verified`, to today when you read the whole document. Where the warrant is `accepted`, follow the rule above for a body that an agent rewrites.
+4. Do not rewrite a decision record, which is a document whose purpose is `rationale`. A change that departs from a decision needs a new decision that supersedes the old one, and stop rule 1 below says when you can write it.
+
+A change that leaves each sentence true needs no edit, and a new date alone is not a reason for one.
 
 ## Relations
 

@@ -67,3 +67,5 @@ The `headwater-orient` skill tells a session what to do when a task asks for a c
 - "Has one condition": the sentence has two conditions, and [the contract](../interfaces/headwater-init.md#the-harness-step) states both.
 
 The step still opens no policy file.
+
+**Amended 2027-01-02: the default now corrects the document.** The Context says that the session makes the change, and "says in its final answer that the change departs from the document". It calls that the default. Read those sentences as true of each release up to v0.23.0. The owner asked for the change on 2027-01-02 ([#3012](https://github.com/headwater-ai/headwater/issues/3012)). The `headwater-orient` skill now tells a session to correct each sentence that its change made false, in the same change. It keeps the text of a decision record, and the session says that a new decision has to supersede that record. So the adopter of the Context gets its rule without a policy file. The key and each rule of the Decision stay, because a repository can still have a different policy.
