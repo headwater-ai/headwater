@@ -1058,6 +1058,7 @@ fn hostile_graph(graph: &mut Graph) {
         problem: Problem::RepeatedTriple {
             relation: hostile("triple-relation"),
             target: hostile("triple-target"),
+            raws: vec![hostile("triple-target")],
         },
     });
     let edge = graph
