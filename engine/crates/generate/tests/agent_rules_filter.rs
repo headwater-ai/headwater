@@ -49,6 +49,7 @@ identifier_schemes:
   decision_id: {pattern: \"DR-{namespace}-{seq:04d}\", namespace: FIX, allocation: minted-once}
 relations:
   governs: {family: governance, from: [decision], to: [code_path], cardinality: many}
+  cites: {family: evidence, from: [decision], to: [code_path], cardinality: many}
 anchors:
   code_path: {resolver: source-tree}
 shelves:
@@ -61,7 +62,8 @@ const CODEX: &str = "{dir}/AGENTS.md";
 const CURRENT: &str = "    filter: {include: {status: [current]}}\n";
 
 /// One document: its path below `docs/decisions/`, its state, one more line of
-/// front matter, and the patterns it governs.
+/// front matter, and the patterns it governs. One that opens with `[` is a
+/// list as written.
 type Source<'a> = (&'a str, &'a str, &'a str, &'a [&'a str]);
 
 /// Two sources that share `src/api/` and one directory that only the
@@ -104,7 +106,10 @@ impl Tree {
         for (at, (name, status, more, patterns)) in sources.iter().enumerate() {
             let governs: String = patterns
                 .iter()
-                .map(|pattern| format!("    - \"{pattern}\"\n"))
+                .map(|pattern| match pattern.starts_with('[') {
+                    true => format!("    - {pattern}\n"),
+                    false => format!("    - \"{pattern}\"\n"),
+                })
                 .collect();
             let relations = match patterns.is_empty() {
                 true => String::new(),
@@ -558,4 +563,187 @@ fn a_filter_with_a_profile_on_an_agent_rules_is_refused() {
             "{errors:?}"
         );
     }
+}
+
+/// What the report says of a source whose rule file leaves a target out.
+const LEFT: &str = "does not state it";
+
+/// A page whose patterns are all for the consumers of the corpus is a source,
+/// so the filter chooses it, and a withheld one adds no line. Its paths are
+/// pruned in both forms (HW-DR-0210).
+#[test]
+fn the_filter_reads_a_page_for_the_consumers_as_any_other() {
+    let tree = Tree::of(&[
+        ("a", "current", "", &["{consumer}/app/x/**"]),
+        ("b", "superseded", "", &["{consumer}/app/y/**", "gone/**"]),
+        ("c", "superseded", "", &["gone/**"]),
+    ]);
+    for output in [COPILOT, CLAUDE] {
+        let plan = tree.plan(&rules(output, CURRENT));
+        let of = |name: &str| output.replace("{name}", name);
+        assert_eq!(written(&plan), [of("a")], "{output}");
+        assert!(bytes(&plan, &of("a")).contains("app/x/**"), "{output}");
+        assert!(!bytes(&plan, &of("a")).contains("{consumer}"), "{output}");
+        assert_eq!(said(&plan), [], "{output}");
+        assert_eq!(plan.pruned, [of("b")], "{output}");
+
+        // The control: with no filter each dead target is a line, and the page
+        // for the consumers is none.
+        let control = tree.plan(&rules(output, ""));
+        let lines = said(&control);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0].0, "docs/decisions/b.md");
+        assert!(lines[0].1.contains(&format!("`{}` {LEFT}", of("b"))));
+        assert!(!lines[0].1.contains("no file is written"), "{lines:?}");
+        assert!(lines[1].1.contains("no file is written"), "{lines:?}");
+        assert!(control.unserved.is_empty());
+    }
+
+    // No page that the filter admits has a pattern here: the one line says
+    // that the filter chose none.
+    let none = tree.plan(&rules(
+        COPILOT,
+        "    filter: {include: {status: [draft]}}\n",
+    ));
+    assert_eq!(said(&none).len(), 1);
+    assert!(said(&none)[0].1.contains("admits no document"));
+}
+
+/// The per-directory form makes no directory for code that is not here. It
+/// names each pattern, and it prunes the path that the pattern would have, for
+/// an admitted page and for a withheld one. A pattern that matches keeps its
+/// entry, and a path that another source writes is not pruned.
+#[test]
+fn a_pattern_for_the_consumers_makes_no_directory_where_it_matches_nothing() {
+    let tree = Tree::of(&[
+        (
+            "a",
+            "current",
+            "",
+            &[
+                "{consumer}/app/x/**",
+                "{consumer}/src/api/**",
+                "{consumer}/src/db/*.java",
+                "{consumer}/**/*.kt",
+                "gone/z/**",
+            ],
+        ),
+        ("b", "current", "", &["src/db/**"]),
+        ("c", "superseded", "", &["{consumer}/app/y/**"]),
+    ]);
+    let plan = tree.plan(&rules(CODEX, CURRENT));
+    assert_eq!(written(&plan), ["src/api/AGENTS.md", "src/db/AGENTS.md"]);
+    assert!(bytes(&plan, "src/api/AGENTS.md").contains("governs `src/api/**`"));
+    assert!(!bytes(&plan, "src/db/AGENTS.md").contains(".java"));
+    let mut pruned = plan.pruned.clone();
+    pruned.sort();
+    assert_eq!(pruned, ["app/x/AGENTS.md", "app/y/AGENTS.md"]);
+    let lines = said(&plan);
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    for (pattern, file) in [
+        ("app/x/**", "app/x/AGENTS.md"),
+        ("src/db/*.java", "src/db/AGENTS.md"),
+        ("**/*.kt", "AGENTS.md"),
+        ("gone/z/**", "gone/z/AGENTS.md"),
+    ] {
+        let named = lines
+            .iter()
+            .filter(|(at, why)| {
+                *at == "docs/decisions/a.md"
+                    && why.contains(&format!("governs `{pattern}`"))
+                    && why.contains(&format!("`{file}` {LEFT}"))
+            })
+            .count();
+        assert_eq!(named, 1, "{pattern}: {lines:?}");
+    }
+}
+
+/// The report names a target that the rule file does not state, and no target
+/// that it states by another entry. Under a prefix, the marked and the
+/// unmarked spelling of one pattern are two patterns of the file and one edge.
+#[test]
+fn a_target_is_left_out_only_where_the_file_does_not_state_it() {
+    const ONE: &str = "binds nothing here";
+    const LIST: &str = "in a list that binds nothing here";
+    const TWICE: &str = "repeats another target";
+    const HINT: &str = "or open it with `{consumer}/`";
+    let page: &[&str] = &[
+            "src/api/**",
+            "{consumer}/src/api/**",
+            "{consumer}/app/**",
+            "src",
+            "{consumer}/**",
+            "gone/**",
+            "[\"./src/api/**\", \"{consumer}/app/**\", \"src\", \"lost/**\"]",
+            "[\"./src/api/**\", \"{consumer}/app/**\", \"src\", \"lost/**\"]",
+            // A third copy adds no line, and neither does a repeat of another
+            // relation or of another page.
+            "[\"./src/api/**\", \"{consumer}/app/**\", \"src\", \"lost/**\"]\n  cites:\n    - src/db/b.rs\n    - src/db/b.rs",
+        ];
+    let other: &[&str] = &["src/web/**", "src/web/**"];
+    let tree = Tree::of(&[("a", "current", "", page), ("b", "current", "", other)]);
+    let left = |output: &str, prefix: &str| -> Vec<(String, &str, bool)> {
+        tree.with(&rules(output, ""), |surface, census, projections| {
+            let declaration = &projections.declared[0];
+            agent_rules::measure(surface, census, declaration, prefix)
+                .expect("it measures")
+                .left_out
+                .into_iter()
+                .filter(|line| !line.reason.contains("no other file here matches it"))
+                .map(|line| {
+                    assert!(line.reason.contains(LEFT), "{}", line.reason);
+                    let target = line.reason.split('`').nth(1).expect("a target");
+                    let how = [TWICE, LIST, ONE]
+                        .into_iter()
+                        .find(|how| line.reason.contains(how))
+                        .expect("a cause");
+                    (target.to_string(), how, line.reason.contains(HINT))
+                })
+                .collect()
+        })
+    };
+    let named = |lines: &[(&str, &'static str, bool)]| -> Vec<(String, &'static str, bool)> {
+        lines
+            .iter()
+            .map(|(target, how, hint)| (target.to_string(), *how, *hint))
+            .collect()
+    };
+    for output in [COPILOT, CLAUDE] {
+        assert_eq!(
+            left(output, ""),
+            named(&[
+                ("{consumer}/**", ONE, false),
+                ("gone/**", ONE, true),
+                ("lost/**", LIST, false),
+                ("lost/**", TWICE, false),
+            ]),
+            "{output}"
+        );
+        assert_eq!(
+            left(output, "ctx/"),
+            named(&[
+                ("{consumer}/**", ONE, false),
+                ("gone/**", ONE, true),
+                ("lost/**", LIST, false),
+                ("{consumer}/src/api/**", TWICE, false),
+                ("lost/**", TWICE, false),
+            ]),
+            "{output}"
+        );
+    }
+    // A directory file states neither a pattern for the consumers that matches
+    // nothing here nor a pattern whose directory is the root.
+    assert_eq!(
+        left(CODEX, ""),
+        named(&[
+            ("{consumer}/**", ONE, false),
+            ("gone/**", ONE, true),
+            ("{consumer}/app/**", LIST, false),
+            ("src", LIST, false),
+            ("lost/**", LIST, false),
+            ("{consumer}/app/**", TWICE, false),
+            ("src", TWICE, false),
+            ("lost/**", TWICE, false),
+        ])
+    );
 }

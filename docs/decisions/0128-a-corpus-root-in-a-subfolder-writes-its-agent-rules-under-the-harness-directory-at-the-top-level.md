@@ -41,6 +41,8 @@ The owner ruled on 2026-12-04, at about 21:00 UTC+10, in a comment on #2238. The
 
 **Each pattern gets the prefix before the form translates it.** `src/api/**` becomes `ctx/src/api/**`, and `Cargo.toml` becomes `ctx/Cargo.toml`. A prefixed pattern always holds a `/`, so the Claude Code form adds no leading `/`. The Claude Code form escapes a `[` in the prefix as it escapes one in a pattern. A `{` or `\` in the prefix withholds a Claude Code rule, under the rule of HW-DR-0124.
 
+**Note, 2027-01-02.** [HW-DR-0210](0210-a-governs-pattern-that-opens-with-consumer-is-for-the-consumers-of-the-corpus-and-can-match-nothing-here.md) adds one exception. A pattern that opens with `{consumer}/` gets no prefix, because the prefix is a folder of this repository and not of a consumer.
+
 **The body reads from the top level.** The link goes from the directory of the new file to the source under the prefix. The body names the source by its path from the top level, such as `ctx/docs/standards/api-design.md`.
 
 **The budget measures the bytes that the command writes.** The emitter renders the prefixed file, and `projection.budget.exceeded` reads the same measurement. A prefixed rule is longer than the same rule at the top level. A check that measures one form and a write that writes the other disagree, which is the fault that #2111 fixed.

@@ -1988,7 +1988,7 @@ impl Region {
 /// half its declarations is the silent pass that
 /// [the assurance model](../../../../docs/spec/assurance-model.md) removes everywhere
 /// else, and the reason is the part a reader acts on.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unwritten {
     /// What the declaration or the engine named, for a reader to find it. A path
     /// is one path and never several joined, because a folder name can hold

@@ -53,6 +53,8 @@ A budget can withhold every entry of a directory. The writer then removes a mark
 
 **Q2. A pattern maps to the directory before its first wildcard.** The directory of a `governs` pattern is its segments before the first segment that holds `*` or `?`. Those are the two wildcards of the pattern language ([HW-DR-0074](0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md)), which reads `[` and `{` as literal. A pattern with no wildcard names one path, and it maps to the parent directory of that path. So `src/api/**` maps to `src/api`, `src/**/*.rs` maps to `src`, and `engine/crates/cli/src/lib.rs` maps to `engine/crates/cli/src`. A source with patterns in several directories gets one entry in the file of each directory.
 
+**Note, 2027-01-02.** [HW-DR-0210](0210-a-governs-pattern-that-opens-with-consumer-is-for-the-consumers-of-the-corpus-and-can-match-nothing-here.md) adds one exception. A pattern that opens with `{consumer}/` and matches nothing here gets no entry, because the entry would make a directory for code that this repository does not hold.
+
 A pattern that maps to the root is withheld and reported, with the reason. Codex reads an `AGENTS.md` at the root in every session, so a pointer there is standing context and not scoped context. That is the load the budget exists to prevent. A source whose every pattern maps to the root gets no entry.
 
 The mapping loses three things:

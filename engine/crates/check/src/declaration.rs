@@ -181,7 +181,9 @@ fn finding(reported: &Reported) -> Option<Finding> {
             "give this entry of `{relation}` a `to:`, or delete it, because an entry that names no \
              target declares no edge and the attributes on it reach nothing"
         ),
-        Problem::RepeatedTriple { relation, target } => format!(
+        Problem::RepeatedTriple {
+            relation, target, ..
+        } => format!(
             "delete one of the two entries of `{relation}` that name {target}. Q4 identifies an \
              edge by its source, its relation and its normalized target, so the second declares no \
              second edge, and the instance attributes on it are lost with it"
@@ -274,6 +276,7 @@ mod tests {
                 Problem::RepeatedTriple {
                     relation: "governs".to_string(),
                     target: "docs/spec/01-second.md".to_string(),
+                    raws: vec!["docs/spec/01-second.md".to_string()],
                 },
                 "delete one of the two entries of `governs`",
             ),

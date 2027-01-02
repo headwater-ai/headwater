@@ -1058,6 +1058,7 @@ fn hostile_graph(graph: &mut Graph) {
         problem: Problem::RepeatedTriple {
             relation: hostile("triple-relation"),
             target: hostile("triple-target"),
+            raws: vec![hostile("triple-target")],
         },
     });
     let edge = graph
@@ -1091,6 +1092,7 @@ fn hostile_graph(graph: &mut Graph) {
         patterns: vec![PatternMember {
             pattern: hostile("anchor-pattern"),
             region: None,
+            consumer: false,
             matched: Vec::new(),
             revision: Revision::known(None),
         }],

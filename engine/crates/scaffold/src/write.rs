@@ -155,9 +155,9 @@ fn reads_back_plain(text: &str) -> bool {
         && !text.contains(['\n', '\r', '\t'])
 }
 
-/// An attribute value as a YAML scalar: plain where it reads back as the same
-/// text, and quoted where a plain write would not parse or would read back
-/// as other text.
+/// An attribute value, or the one target of a half, as a YAML scalar: plain
+/// where it reads back as the same text, and quoted where a plain write would
+/// not parse or would read back as other text.
 ///
 /// A scope is free prose, so `Only part 3: the audit` is an ordinary value,
 /// and a plain write of it is a front-matter block the next command refuses
@@ -366,7 +366,9 @@ pub fn splice(source: &str, half: &Half) -> Result<String, Refusal> {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        None => half.id.clone(),
+        // A pattern such as `**/*.py` or `{consumer}/**` opens with a YAML
+        // indicator, so a plain write of it does not parse (#2988).
+        None => attribute_value(&half.id),
     };
     let entry: Vec<String> = match half.attributes.is_empty() {
         true => vec![format!("    - {target}")],
@@ -605,6 +607,28 @@ mod tests {
             "[a.sh]",
         ] {
             assert!(!read(wrong), "`{wrong}` is not the half");
+        }
+    }
+
+    /// A target that opens with a YAML indicator is quoted, and an entry that
+    /// already names it is replaced. A target that reads back plain, a number
+    /// included, keeps its bytes.
+    #[test]
+    fn a_target_is_written_so_that_it_reads_back_as_the_same_text() {
+        let source = "---\nid: DR-FIX-0011\n---\n\n# A document\n";
+        for (target, written) in [
+            ("{consumer}/**/*.java", "\"{consumer}/**/*.java\""),
+            ("**/*.py", "\"**/*.py\""),
+            ("src/api/**", "src/api/**"),
+            ("12345", "12345"),
+        ] {
+            let bare = splice(source, &half(target, &[])).expect("it splices");
+            assert!(bare.contains(&format!("    - {written}\n")), "{bare}");
+            let stamped = splice(&bare, &half(target, &[("verified_revision", "sha256:ab")]))
+                .expect("it splices again");
+            let entry = format!("  audited_by:\n    - to: {written}\n      verified_revision");
+            assert!(stamped.contains(&entry), "{stamped}");
+            assert_eq!(stamped.matches(target).count(), 1, "{stamped}");
         }
     }
 

@@ -223,6 +223,13 @@ pub fn report(
                     "    the target binds as the anchor `{}`, and it reaches {reach}",
                     anchor.anchor_kind
                 );
+                // Only a pattern for the consumers binds with no entry.
+                if anchor.matched == Some(0) {
+                    let _ = writeln!(
+                        out,
+                        "    it is for the consumers of this corpus, and it matches nothing here"
+                    );
+                }
                 if let Some(owes) = &anchor.owes {
                     let _ = writeln!(out, "    {owes}");
                 }
