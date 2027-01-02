@@ -17,9 +17,19 @@ This skill is the first thing in a task, and it is finished as soon as the right
 
 Run `headwater route "<the task, with every path it names>" --root .` before the first edit. Open each document whose line says `governs <path>` or names the thing you are changing. If that document rules the change out and the task does not ask for that change directly, say so instead of making it.
 
-If the task asks for that change directly, the person who gave you the task has made the decision. Name the document and what it rules, then make the change. In your final answer, say that the change departs from that document.
+If the task asks for that change directly, the person who gave you the task has made the decision. Name the document and what it rules, make the change, and then do what *After you change code* says. In your final answer, say that the change departs from that document.
 
 After the last edit, run `headwater check --fix --root .` and then `headwater check --root .`, and fix each finding on a file you changed. `--fix` writes the missing inverse half of a relation that you declared on one side only.
+
+## After you change code
+
+The change is complete when each document that governs it is true again. Compare each document whose line says `governs <path>`, for a path you changed, with the code as it is now:
+
+- **The change made a sentence false.** Correct that sentence in the same change, and each other sentence that depends on it. This is the rule for a specification, a contract, a guide and each other document that says what the code does, also when the task contradicts what it says. Make the correction and do not only offer it, because the task does not have to ask for it. Load the `headwater-authoring` skill for the edit.
+- **The document is a decision record, and the change departs from it.** Keep its text. Only a document whose purpose is `rationale` is a decision record, and `headwater explain <path> --root .` prints the purpose. A specification is not one. Say in your final answer that the change departs from it, and that a new decision has to supersede it.
+- **Each sentence is still true.** Do not edit the document. Say in your final answer that it still holds.
+
+When you changed files that two or more documents govern, and your agent tool lists the `headwater-maintainer` agent, dispatch that agent after these corrections. It reads the change without your context and reports what you missed. Correct what it finds before you finish.
 
 ## Before you answer from a record
 
@@ -31,7 +41,7 @@ For a move, a rename, a publish or a release, list the how-to shelf that `.headw
 
 ## Before your final answer
 
-If you have not run `route` on the paths you changed or read, run it now, and open each document whose line says `governs <path>`. If that document rules out what you did or what you are about to say, name the document and what it rules. Keep a change that the task asked for directly, and say that it departs from that document. In every other case, say that in place of what you were about to say. A comment in a file that cites a document is not the document.
+If you have not run `route` on the paths you changed or read, run it now, and open each document whose line says `governs <path>`. If you changed code, do what *After you change code* says for each of these documents before you answer. If that document rules out what you did or what you are about to say, name the document and what it rules. Keep a change that the task asked for directly, and say that it departs from that document. In every other case, say that in place of what you were about to say. A comment in a file that cites a document is not the document.
 
 ## Start with what a hook already handed you
 

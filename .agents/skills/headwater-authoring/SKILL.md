@@ -1,6 +1,6 @@
 ---
 name: headwater-authoring
-description: Write or revise a governed document in this repository, of any kind its taxonomy declares. Use when asked to record a finding, file a decision, or add a document to the corpus, and when `headwater new` refuses. It calls the engine for what the taxonomy decides and carries the judgment it leaves as hand entry.
+description: Write or revise a governed document in this repository, of any kind its taxonomy declares. Use when asked to record a finding, file a decision, or add a document to the corpus, after a code change that can make a governing document false, and when `headwater new` refuses. It calls the engine for what the taxonomy decides and carries the judgment it leaves as hand entry.
 ---
 
 # Headwater authoring
@@ -49,6 +49,17 @@ The verb marks a field `hand entry` when no declaration determines it. Read its 
 
 **The `status` line opens at the initial state of the kind's regime, and a settled document leaves it before you propose it.** `headwater new` writes the initial state, because a regime opens there. When the conversation has settled the decision, propose the document at the kind's first settled state, for example `current`, and not at `draft`. Keep the initial state only where you ask a reader to comment and not to rely on the document. Follow this rule unless the repository states its own rule, for example in its overlay.
 
+## When a code change made a document false
+
+Correct the document in the change that made it false. The next reader trusts the document, and you know what changed.
+
+1. Read the whole document against the code as it is now. One change can make more than one sentence false, such as a count, a total or an example that depends on the value you changed. The summary is one of the sentences to read.
+2. Change the false sentences and nothing else. State what the code does now, and do not tell the history of the change.
+3. Set the freshness date, such as `last_verified`, to today when you read the whole document. Where the warrant is `accepted`, follow the rule above for a body that an agent rewrites.
+4. Do not rewrite a decision record, which is a document whose purpose is `rationale`. A change that departs from a decision needs a new decision that supersedes the old one, and stop rule 1 below says when you can write it.
+
+A change that leaves each sentence true needs no edit, and a new date alone is not a reason for one.
+
 ## Relations
 
 **Don't reconstruct the resolved relation set by hand.** A package, its bundles and the overlay (the file or the block that the `overlay:` key of `.headwater/taxonomy.yml` names) are unresolved layers, and a search scoped to one misses what the engine actually resolves: a relation declared once in the package is never repeated in a bundle. `headwater new <kind> --title "…"` already prints the resolved relations the document may declare, and `headwater explain <path>` reports the same for a document that already exists. Read one of those before you search the taxonomy sources.
@@ -86,4 +97,4 @@ Neither is worked around. Hand both to the `headwater-taxonomy` skill, which own
 Errors must reach zero before a commit. `headwater check --fix` writes the corrections the engine derives without judgment — a British spelling, a contraction whose expansion is one word, a retired term that names a replacement, and a missing reciprocal half — and it leaves every finding whose remedy is a rewrite. Read the diff.
 
 **An edit to a document that a probe reads moves no committed result.** A result pins only what its transcript read, so it keeps its bytes and every verdict. The next `headwater generate` names each result whose read set moved, and `headwater probe stale` names the results the edit reached. Neither one fails for it.
-<!-- installed by headwater init --harness, digest sha256:5fa4a07fc8de5ed808f445cfba15a5abeedad3c7100ea14dd46e79cc64a20f9b -->
+<!-- installed by headwater init --harness, digest sha256:d3ca3773dc5b2b445053b0128234885ef3f88e509000c548035ff57e299d94db -->
