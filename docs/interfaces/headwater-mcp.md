@@ -86,7 +86,7 @@ The process must have readable standard input and writable standard output. The 
 |---|---|
 | `HEADWATER_PLUGIN` | With a value, and with no `.headwater/taxonomy.yml` under the root, the server starts with an empty tool list. It answers the handshake, loads nothing, and exits 0 when standard input closes. |
 
-[The agent plugin](headwater-init.md#the-agent-plugin) sets this variable, because its server starts in each repository of a person ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). Claude Code keeps the failure of a plugin server for some minutes. So a server that failed in one repository was absent in the next one. Where the declaration is there, the variable changes nothing, and a taxonomy that does not load still gives exit status 1. No other environment variable reaches this verb. The date, write consent and repository come from the command line, and all other inputs come from the loaded tree and protocol messages.
+[The agent plugin](headwater-init.md#the-agent-plugin) sets this variable, because its server starts in each repository of a person ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). Claude Code keeps the failure of a plugin server for some minutes. So a server that failed in one repository was absent in the next one. Where the declaration is there, the variable changes nothing, and a taxonomy that does not load still gives exit status 1. The plugin starts this verb through `sh`, which takes [the build that the repository pins](headwater-hook.md#the-folder-of-engine-builds). No other environment variable reaches this verb. The date, write consent and repository come from the command line, and all other inputs come from the loaded tree and protocol messages.
 
 ## Files
 
