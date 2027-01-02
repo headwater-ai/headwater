@@ -6792,6 +6792,7 @@ fn init_harness(
 ) -> ExitCode {
     use headwater_cli::harness::{can_write, classify, earlier, files_for, merge, write};
     use headwater_cli::harness::{one_file_two_texts, Config, Found, Merged};
+    use headwater_cli::harness_selection::{beside_the_plugin, foreign_line, holds_the_set};
     use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate, LeftOut};
     /// One path of the step, decided.
     struct Planned {
@@ -6899,32 +6900,45 @@ fn init_harness(
         headwater_cli::harness_selection::owed(root, selection.tool),
     ];
     if check {
-        for copy in &left {
-            println!("{}", copy.line(true));
+        let found = headwater_cli::harness_selection::Checked {
+            total,
+            of: &of,
+            writes: writes.iter().map(|p| (&*p.path, p.state)).collect(),
+            foreign: &foreign,
+            left: &left,
+            retired: &retired,
+        };
+        let beside = beside_the_plugin(root, selection.tool, &found);
+        if beside.is_none() {
+            for copy in &left {
+                println!("{}", copy.line(true));
+            }
         }
         for line in notes.iter().flatten() {
             println!("{line}");
+        }
+        if let Some(said) = beside {
+            for line in &said.lines {
+                println!("{line}");
+            }
+            for line in &said.errors {
+                eprintln!("headwater: {line}");
+            }
+            return ExitCode::from(u8::from(!said.errors.is_empty()));
         }
         if writes.is_empty()
             && foreign.is_empty()
             && retired.removes.is_empty()
             && retired.refused.is_empty()
         {
-            println!("the {total} files of the harness set{of} hold the bytes of this release");
+            println!("{}", holds_the_set(total, &of));
             return ExitCode::SUCCESS;
         }
         for planned in &writes {
             eprintln!("headwater: {} {}", planned.path, planned.state);
         }
         for (path, why) in &foreign {
-            match why {
-                Some(why) => eprintln!(
-                    "headwater: {path} cannot take the entries of this release, because {why}"
-                ),
-                None => eprintln!(
-                    "headwater: {path} differs from this release, and the step did not write it"
-                ),
-            }
+            eprintln!("headwater: {}", foreign_line(path, why.as_deref()));
         }
         for path in &retired.removes {
             eprintln!(

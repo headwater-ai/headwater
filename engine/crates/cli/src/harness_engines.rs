@@ -25,7 +25,7 @@
 
 use crate::harness::{READ_SOURCE, SOURCE_KEY_TEXT};
 
-/// The path of [`PROGRAM`] in the plugin. [`SELECT`] and [`PIN`] read it below
+/// The path of [`PROGRAM`] in the plugin. [`SELECT`] and [`pin`] read it below
 /// `hw_hooks`, and a file that is absent selects nothing.
 pub const PROGRAM_FILE: &str = "hooks/engine.awk";
 
@@ -33,17 +33,33 @@ pub const PROGRAM_FILE: &str = "hooks/engine.awk";
 ///
 /// `HW_FILE` is the declaration. With `HW_ASK=build` it prints the path of one
 /// build below the folder, from the names in `HW_LABELS` and `HW_VERSIONS`, or
-/// nothing. With `HW_ASK=pin` it prints nothing where the declaration states
-/// no pin, or one word, a space and the pin as text that a JSON string can
-/// hold. The word opens with one of three letters:
+/// nothing.
 ///
-/// - `n` where the range reads and `HW_VERSION` is outside it
+/// With `HW_ASK=pin` it compares the pin with `HW_VERSION`, the version of the
+/// engine, and with `HW_PLUGIN`, the version of the plugin (#2987). It prints a
+/// word, a space, the pin as text that a JSON string can hold, a `|` and what
+/// it says of the plugin. No pin that it prints holds a `|`. The word opens with
+/// one of five letters:
+///
+/// - `o` where the declaration states no pin. The text after the `|` is then
+///   the whole line, or nothing where the two versions are one.
+/// - `n` where the range reads and the engine is outside it
 /// - else `x` where a stated key does not read
+/// - else `l` where the declaration states a label alone. What it says of the
+///   plugin then holds for an engine that has that label.
 /// - else `y`
 ///
 /// A `-` comes next where the folder gives no build for the stated label. Then,
-/// after `x` and `y`, come a `=` and the label where the label reads, because
-/// [`compared`] asks the engine for its own. A label holds no `=`.
+/// after each letter but `n` and `o`, come a `=` and the label where the label
+/// reads, because [`compared`] asks the engine for its own. A label holds no
+/// `=`. Where it cannot read the file, it prints nothing, as no `awk` does.
+///
+/// With `HW_ASK=none`, for a host with no engine, it prints the pin and what
+/// joins it to the line for that, or nothing where there is no pin.
+///
+/// The command that updates the plugin is the one of the harness that
+/// `COPILOT_CLI` names. Each was tried for #2987: Claude Code answers from its
+/// copy of the marketplace, so that copy is updated first.
 ///
 /// The functions from `blank` to `compare` are those of `satisfies` in
 /// `site/install.sh`, and `engine/crates/resolve/tests/engine-ranges.tsv`
@@ -196,11 +212,39 @@ function shown(key, ok) {
     ok = reads[key] && length(value[key]) <= 200 && value[key] ~ /^[-0-9A-Za-z.<>= ]+$/;
     return ok ? key " " value[key] : "the value of " key " in .headwater/taxonomy.yml";
 }
+# How a person updates this plugin, where its marketplace holds the right one.
+function update(what, run) {
+    run = "`claude plugin marketplace update` and then `claude plugin update headwater`";
+    if (ENVIRON["COPILOT_CLI"] != "") run = "`copilot plugin update headwater`";
+    return "When the marketplace of this plugin holds " what ", run " run ".";
+}
+# The line for a repository with no pin, from the two versions as text.
+function unpinned(mine, its, of) {
+    if (its == mine) return "";
+    of = "engine " its;
+    if (its !~ /^[-0-9A-Za-z.+]+$/) { its = "of an unknown version"; of = "the engine of this host"; }
+    return "Headwater: the plugin is of engine " mine ", and the headwater that its hooks run is " its ". The hooks can differ from the ones this repository expects. Install engine " mine ", or use the plugin that " of " wrote. " update("that plugin");
+}
+# What to say of the plugin, or nothing where it fits and where nothing tells.
+# A range that reads decides, whatever the label is. With a label alone, the
+# engine that has the label gives the version to have.
+function unfit(mine, its, v) {
+    if (R in reads) {
+        if (!reads[R] || admits(mine)) return "";
+        v = " This plugin is of engine " mine ", and the range does not admit that version. ";
+        its = "a plugin that fits";
+    } else {
+        if (!reads[L] || its == mine || its !~ /^[-0-9A-Za-z.+]+$/ || !parse(its, target)) return "";
+        v = " The engine that the hooks run has that label and is of version " its ", and this plugin is of engine " mine ". ";
+        its = "a plugin of engine " its;
+    }
+    return v "Its hooks can differ from the ones that this repository expects. " update(its);
+}
 BEGIN {
     nblanks = split("\011,\012,\013,\014,\015,\302\205,\302\240,\341\232\200,\342\200\200,\342\200\201,\342\200\202,\342\200\203,\342\200\204,\342\200\205,\342\200\206,\342\200\207,\342\200\210,\342\200\211,\342\200\212,\342\200\250,\342\200\251,\342\200\257,\342\201\237,\343\200\200", blanks, ",");
     R = "engine"; L = "engine_label";
     file = ENVIRON["HW_FILE"];
-    while ((getline line < file) > 0) {
+    while ((got = (getline line < file)) > 0) {
         if (!started && substr(line, 1, 3) == "\357\273\277") line = substr(line, 4);
         started = 1;
         sub(/\r$/, "", line);
@@ -216,6 +260,7 @@ BEGIN {
         value[key] = text;
         reads[key] = ok;
     }
+    if (got < 0) exit;
     if (L in reads && (value[L] !~ /^[-0-9A-Za-z.]+$/ || length(value[L]) > 64)) reads[L] = 0;
     if (R in reads && !readable(value[R])) reads[R] = 0;
     if (ENVIRON["HW_ASK"] == "build") {
@@ -235,19 +280,31 @@ BEGIN {
         if (best != "") print "versions/" best;
         exit;
     }
-    if (!(R in reads) && !(L in reads)) exit;
+    mine = ENVIRON["HW_PLUGIN"];
+    none = ENVIRON["HW_ASK"] == "none";
+# With no engine, the variable of the shell holds another text.
+    its = none ? "" : ENVIRON["HW_VERSION"];
+    if (!(R in reads) && !(L in reads)) {
+        if (!none) print "o |" unpinned(mine, its);
+        exit;
+    }
     if (R in reads) said = shown(R);
     if (L in reads) said = said (said == "" ? "" : " and ") shown(L);
+    of = unfit(mine, its);
+    if (none) {
+        print said (of == "" ? ", and " : "." of " Also, ");
+        exit;
+    }
 # Each key that reads is compared, whatever the other key is. A key is asked
 # for with "in" first, because reads[R] alone would add it.
-    word = "y";
-    if (R in reads && reads[R] && !admits(ENVIRON["HW_VERSION"])) word = "n";
+    word = R in reads ? "y" : "l";
+    if (R in reads && reads[R] && !admits(its)) word = "n";
     else if ((R in reads && !reads[R]) || (L in reads && !reads[L])) word = "x";
     asks = word != "n" && L in reads && reads[L];
 # The folder gives no build for such a label, so the line does not name it.
     if (L in reads && (!reads[L] || value[L] ~ /^[.]|[.][.]/)) word = word "-";
     if (asks) word = word "=" value[L];
-    print word " " said;
+    print word " " said "|" of;
 }
 "#;
 
@@ -272,29 +329,33 @@ pub const SELECT: &str = concat!(
     r#"hw_b=$hw_e; [ -n "$hw_e" ] || hw_e=$(command -v headwater 2>/dev/null) || hw_e=; "#,
 );
 
-/// What `PROGRAM` says of the pin and of the version in `VERSION`, as `hw_n`.
-const PIN: &str = concat!(
-    r#"hw_n=$(HW_ASK=pin HW_FILE="$hw_root/.headwater/taxonomy.yml" HW_VERSION=VERSION "#,
-    r#"LC_ALL=C awk "$(tr -d '\015' 2>/dev/null <"$hw_hooks/engine.awk")" </dev/null 2>/dev/null) || hw_n=; "#,
-);
-
-/// What puts the pin into the line for no engine, which is in `hw_l`. With no
-/// pin, and with no `awk`, the line stays as it is.
-pub fn named_in_the_line() -> String {
-    format!(
-        r#"{}[ -z "$hw_n" ] || hw_l="Headwater: this repository asks for ${{hw_n#* }}, and ${{hw_l#Headwater: }}"; "#,
-        PIN.replace("VERSION=VERSION", "VERSION=")
+/// The function `hw_pin` of the entry on `SessionStart`, for the plugin of
+/// `version`. It leaves in `hw_n` what [`PROGRAM`] answers to its argument. Two
+/// branches call it, and the command has a limit of length.
+pub fn pin(version: &str) -> String {
+    concat!(
+        r#"hw_pin() { hw_n=$(HW_ASK=$1 HW_FILE="$hw_root/.headwater/taxonomy.yml" HW_VERSION="$hw_v" HW_PLUGIN='<plugin>' "#,
+        r#"LC_ALL=C awk "$(tr -d '\015' 2>/dev/null <"$hw_hooks/engine.awk")" </dev/null 2>/dev/null) || hw_n=; }; "#,
     )
+    .replace("<plugin>", version)
 }
 
+/// What puts the pin into the line for no engine, which is in `hw_l`, and the
+/// plugin where the range refuses it. With no pin, and with no `awk`, the line
+/// stays as it is.
+pub const NAMED_IN_THE_LINE: &str = concat!(
+    r#"hw_pin none; "#,
+    r#"[ -z "$hw_n" ] || hw_l="Headwater: this repository asks for $hw_n${hw_l#Headwater: }"; "#,
+);
+
 /// What the entry of the plugin on `SessionStart` does with the engine that it
-/// found, with the version in `hw_v`, before it compares versions. An engine
-/// that meets the pin ends the entry. For one that does not, `print` prints
-/// one line. A pin that is absent changes nothing, and neither does one with a
-/// key that does not read where the other key holds.
+/// found, with the version in `hw_v` and `version` for the one of the plugin:
+/// `print` prints one line, or the entry prints nothing.
 ///
 /// `hw_n` opens with the word of [`PROGRAM`]. A label that is not the one of the
 /// engine makes its letter `n`, and a label that is leaves the letter as it is.
+/// `hw_p` is what the program says of the plugin. So an engine and a plugin that
+/// each do not fit give one line.
 ///
 /// The advice says where to put the right engine, and it does not ask whether
 /// `HOME` lets the plugin read the folder. A build of the folder comes before
@@ -303,27 +364,39 @@ pub fn named_in_the_line() -> String {
 /// because `hw_list` lists no other name.
 ///
 /// The source is the last text of the line, as in the line for no engine.
-pub fn compared(print: &str) -> String {
+///
+/// The last line here is for a pin that nobody judged: a key does not read, or
+/// the program gave no answer. It advises no engine, because the pin that it
+/// could not read can refuse that engine. `update` leaves the command in `hw_x`.
+pub fn compared(version: &str, print: &str, update: &str) -> String {
     concat!(
-        r#"<pin>hw_h=; case $hw_n in ?=*|?-=*) hw_h=$("$hw_e" --build-label 2>/dev/null </dev/null) || hw_h=; "#,
-        r#"hw_x=${hw_n%% *}; if [ "$hw_h" = "${hw_x#*=}" ]; then hw_n=${hw_n%%=*}; else hw_n="n${hw_n#?}"; "#,
+        r#"hw_pin pin; hw_p=${hw_n#*|}; hw_n=${hw_n%%|*}; hw_h=; hw_x=${hw_n%% *}; "#,
+        r#"case $hw_x in *=*) hw_h=$("$hw_e" --build-label 2>/dev/null </dev/null) || hw_h=; "#,
+        r#"if [ "$hw_h" != "${hw_x#*=}" ]; then case $hw_n in l*) hw_p=;; esac; hw_n="n${hw_n#?}"; "#,
         r#"case $hw_h in '') hw_h=' with no build label';; *[!-0-9A-Za-z.]*) hw_h=' with an unknown build label';; "#,
         r#"*) hw_h=" with the build label $hw_h";; esac; fi;; esac; "#,
-        r#"case $hw_n in y*) exit 0;; n*) "#,
-        r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version';; esac; "#,
+        r#"hw_l=; case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version';; esac; "#,
+        r#"case $hw_n in n*) "#,
         r#"hw_u="Headwater: this repository asks for ${hw_n#* }, and the headwater that the hooks of this plugin run is $hw_v$hw_h."; "#,
         r#"if command -v hw_engine >/dev/null 2>&1; then hw_u="$hw_u Correct hw_engine in lib.local.sh beside these hooks."; "#,
         r#"else hw_f='in ~/.local/share/headwater/engines'; hw_x="on the PATH or $hw_f"; case $hw_b:$hw_n in "#,
         r#"?*:*) hw_b=${hw_b%/*}; hw_x="$hw_f/${hw_b##*/engines/}, in place of the build there";; "#,
-        r#":n-*) hw_x='on the PATH';; esac; hw_u="$hw_u Install that engine $hw_x."; fi; "#,
+        r#":n-*) hw_x='on the PATH';; esac; hw_u="$hw_u Install that engine $hw_x."; fi; hw_u=$hw_u$hw_p; "#,
         r#"<read>hw_k='<key>'; case $hw_g in v) hw_l="$hw_u $hw_k: $hw_v";; "#,
         r#"x) hw_l="$hw_u $hw_k, and this hook cannot print that value. Read it there.";; "#,
-        r#"*) hw_l="$hw_u The public releases are at https://github.com/headwater-ai/headwater#readme";; esac; "#,
-        r#"<print>exit 0;; esac; "#,
+        r#"*) hw_l="$hw_u The public releases are at https://github.com/headwater-ai/headwater#readme";; esac;; "#,
+        r#"o*) hw_l=$hw_p;; "#,
+        r#"*) if [ -n "$hw_p" ]; then hw_l="Headwater: this repository asks for ${hw_n#* }.$hw_p"; "#,
+        r#"else case $hw_n:$hw_v in [ly]*|*:'<plugin>') ;; *) <update>"#,
+        r#"hw_l="Headwater: the plugin is of engine <plugin>, and the headwater that its hooks run is $hw_v. "#,
+        r#"The plugin could not compare the two with every key that can pin an engine in .headwater/taxonomy.yml, "#,
+        r#"so it cannot say whether they fit this repository. To get the plugin that its marketplace holds, run $hw_x.";; "#,
+        r#"esac; fi;; esac; [ -z "$hw_l" ] || { <print>}; "#,
     )
-    .replace("<pin>", &PIN.replace("=VERSION", "=\"$hw_v\""))
+    .replace("<plugin>", version)
     .replace("<read>", READ_SOURCE)
     .replace("<key>", SOURCE_KEY_TEXT)
+    .replace("<update>", update)
     .replace("<print>", print)
 }
 
