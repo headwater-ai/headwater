@@ -139,10 +139,10 @@ With no selection, the step writes each skill at two paths and the agent at one.
 
 - Each copy carries `name`, `description` and `tools`. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a member of the front matter and not a folder -->
 - The copy under `.claude/agents/` also carries `effort`. The step writes that copy with no selection and under `claude-code`. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
-- The copy in the folder that `--plugin` writes also carries `effort`.
+- The folder that `--plugin` writes holds two copies. The one for Claude Code carries `effort`, and the one for the Copilot CLI does not. [The agent plugin](#the-agent-plugin) says how each tool finds its copy.
 - The copy under `.github/agents/`, which the step writes under `copilot-cli`, carries no `effort`. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
 
-Under `codex`, the step writes no agent. Claude Code and the Copilot CLI read one plugin folder, so the copy there keeps the line. The Copilot CLI therefore still writes the warning for the copy of the plugin. It also writes it for a copy under `.claude/agents/`. A repository whose team uses the Copilot CLI alone states `harness: copilot-cli`, and the step then writes the copy with no `effort`. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
+Under `codex`, the step writes no agent. The Copilot CLI also reads `.claude/agents/`, so it still writes the warning for a copy there. A repository whose team uses the Copilot CLI alone states `harness: copilot-cli`, and the step then writes the copy with no `effort`. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
 
 **The last line of each Markdown file records that the step wrote it.** The line is `<!-- installed by headwater init --harness, digest sha256:<hex> -->`. The digest is over every byte before that line. The step decides each path before it writes any path:
 
@@ -307,17 +307,26 @@ The step reads and changes nothing outside `<dir>`. It does not bind a repositor
 
 | File of the plugin | Path under `<dir>` |
 |---|---|
-| the manifest | `.claude-plugin/plugin.json` |
+| the manifest of Claude Code, which also records the folder | `.claude-plugin/plugin.json` |
+| the manifest of the Copilot CLI | `.plugin/plugin.json` |
 | the `headwater-orient` skill | `skills/headwater-orient/SKILL.md` |
 | the `headwater-authoring` skill | `skills/headwater-authoring/SKILL.md` |
 | the `headwater-taxonomy` skill | `skills/headwater-taxonomy/SKILL.md` |
 | the `headwater-sweep` skill | `skills/headwater-sweep/SKILL.md` |
-| the `headwater-maintainer` agent | `agents/headwater-maintainer.md` |
+| the `headwater-maintainer` agent for the Copilot CLI | `agents/headwater-maintainer.md` |
+| the `headwater-maintainer` agent for Claude Code | `claude-code/headwater-maintainer.md` |
 | the hook entries | `hooks/hooks.json` |
 | the program that reads the pin of a repository | `hooks/engine.awk` |
 | the `headwater` MCP server | `.mcp.json` |
 
-The five Markdown files hold the same bytes as the copies of [the harness step](#the-harness-step). Those are the copies of a repository that names no tool and [no policy file](#the-policy-file-of-the-adopter). So the agent there is the copy of Claude Code, with its `effort` line. The manifest states the name `headwater`, and the version of the engine that wrote the folder. Its `metadata.headwater` member holds a digest of each other file and one digest of the manifest.
+Each of the six Markdown files holds the same bytes as a copy of [the harness step](#the-harness-step). The four skills and the agent for Claude Code are the copies of a repository that names no tool and [no policy file](#the-policy-file-of-the-adopter). The agent for the Copilot CLI is the copy of a repository that selects `copilot-cli`. Both manifests state the name `headwater`, and the version of the engine that wrote the folder. The `metadata.headwater` member of `.claude-plugin/plugin.json` holds a digest of each other file and one digest of that manifest.
+
+**Each tool reads its own manifest and its own copy of the agent** ([#3007](https://github.com/headwater-ai/headwater/issues/3007)). The two copies differ in the `effort` line and in the comment about it. Claude Code applies `effort` from the agent of a plugin, and without the line the agent takes the level of the turn that starts it. The Copilot CLI does not know the line.
+
+- Claude Code reads `.claude-plugin/plugin.json` alone. The `agents` member there names `claude-code/headwater-maintainer.md`, and Claude Code then does not read the folder `agents/`.
+- The Copilot CLI reads `.plugin/plugin.json` before `.claude-plugin/plugin.json`, and it stops at the first one. That manifest has no `agents` member, so the Copilot CLI reads the folder `agents/`.
+
+So each tool offers one agent. A folder that engine 0.23.0 or an earlier one wrote has one manifest and one copy, with the `effort` line. Run `--plugin` again over that folder to write the two copies.
 
 **The hooks and the server are silent in a repository that does not use Headwater.** Each hook entry looks for `.headwater/taxonomy.yml` in the project. When the file is not there, the entry prints nothing and exits 0. [`headwater hook`](headwater-hook.md#the-entries-of-the-plugin) states the entries. [`headwater mcp`](headwater-mcp.md#environment) then answers with no tool. An engine older than this option ignores the variable, so its server still fails there. A session that starts in a directory below the repository root is in such a project.
 
@@ -361,7 +370,7 @@ The step decides each path before it writes or deletes one:
 - When a path holds no file, the step writes the file.
 - When a path holds the bytes of this release, the step does not write it. So a second run writes nothing.
 - When another engine wrote the folder and nobody edited it, the step writes this release over it. It deletes each file that the manifest of the earlier set records and that this release does not have.
-- When somebody edited a file of the set, the step names the file, writes and deletes nothing, and exits 1. It does the same when the manifest names another plugin.
+- When somebody edited a file of the set, the step names the file, writes and deletes nothing, and exits 1. It does the same when `.claude-plugin/plugin.json` names another plugin.
 - The step never writes or deletes through a symbolic link below `<dir>`. It names the link and exits 1.
 
 The step reads each `\r\n` as `\n`, as [the harness step](#the-harness-step) does. It keeps each other file of the folder, such as a README or a copy of a skill that the manifest does not record, and names it. A `hooks/lib.local.sh` that you add to the folder [extends the hooks](headwater-hook.md#the-entries-of-the-plugin).
@@ -424,7 +433,7 @@ The command reads no environment variable. When it binds a repository, and under
 | `.claude/skills/headwater-*/SKILL.md`, `.agents/skills/headwater-*/SKILL.md`, `.claude/agents/headwater-maintainer.md`, `.github/agents/headwater-maintainer.agent.md`, `.claude/settings.json`, `.github/hooks/headwater.json` and `.mcp.json` | Under `--harness`, read, and written where [the harness step](#the-harness-step) permits. A skill, an agent file or a hook entry that [the selection](#one-agent-tool) leaves out can be removed. Under `--check`, read and not written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter --> |
 | the six hook scripts of an earlier release under `.claude/hooks/` | Under `--harness`, read, and removed where [the step wrote them](#the-hook-scripts-of-an-earlier-release). Under `--check`, read. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files an earlier release wrote into the repository of the adopter --> |
 | `.claude/hooks/lib.local.sh` | Under `--harness` with the `copilot-cli` selection, looked for and named in one line, as [one agent tool](#one-agent-tool) states. Never read and never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to extend the hooks --> |
-| the nine files of [the plugin](#the-agent-plugin) under `<dir>` | Under `--plugin`, read, written and deleted as that section permits. Each other file there is read and not changed. Under `--check`, all are read. |
+| the eleven files of [the plugin](#the-agent-plugin) under `<dir>` | Under `--plugin`, read, written and deleted as that section permits. Each other file there is read and not changed. Under `--check`, all are read. |
 | `.claude/settings.local.json`, `.codex/hooks.json`, each other `.github/hooks/*.json` and each other script in `.claude/hooks/` | Under `--harness`, read only where the step would remove a hook script. Never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=files an earlier release wrote into the repository of the adopter --> |
 
 ## See also
