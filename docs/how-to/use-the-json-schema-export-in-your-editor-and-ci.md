@@ -377,8 +377,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install headwater
         run: |
-          curl -fsSL -o headwater.tar.gz https://github.com/headwater-ai/headwater/releases/download/v0.22.0/headwater-v0.22.0-x86_64-unknown-linux-musl.tar.gz
-          echo "01a956510b5c997aef48c720b94db753b7680f80cf88158584bf0e284f6e6ff5  headwater.tar.gz" | sha256sum -c -
+          curl -fsSL -o headwater.tar.gz https://github.com/headwater-ai/headwater/releases/download/v0.23.0/headwater-v0.23.0-x86_64-unknown-linux-musl.tar.gz
+          echo "476a366d4680709fa16b7be243450e649e6430f0ce5f7660e9c00619be76fce1  headwater.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/.local/bin"
           tar -xzf headwater.tar.gz -C "$HOME/.local/bin" headwater
       - name: The schemas are what the taxonomy exports
@@ -395,7 +395,7 @@ jobs:
           .venv/bin/python check_front_matter.py
 ```
 
-The digest in the first step is the one that release 0.22.0 gives for its archive. When you change the version, change the digest in the same edit.
+The digest in the first step is the one that release 0.23.0 gives for its archive. When you change the version, change the digest in the same edit.
 
 The comparison fails in three cases. A schema is not what your lock exports, nobody committed a schema, or a schema is for a kind that you removed.
 

@@ -247,12 +247,12 @@
       <div>
         <p>Install the engine once. The block below downloads the release archive for Linux on x86_64 and puts the <code>headwater</code> binary in <code>~/.local/bin</code>. The archive holds a static build, so it needs no particular C library.</p>
         <pre class="cmd verbatim">mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.22.0/headwater-v0.22.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.22.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.23.0/headwater-v0.23.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.23.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
         <p>On another machine, follow <a href="https://headwater.tools/install/">the install page</a> in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater --version</code> prints a number.</span></p>
         <p>If your shell cannot find <code>headwater</code>, run the binary as <code>~/.local/bin/headwater</code>, or add <code>~/.local/bin</code> to your <code>PATH</code> and open a new shell.</p>
-        <p>This installs version 0.22.0 of the engine. It does not install a <strong>taxonomy</strong>, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
+        <p>This installs version 0.23.0 of the engine. It does not install a <strong>taxonomy</strong>, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
       </div>
     </div>
   </div>
@@ -721,14 +721,14 @@ git commit -m "A first governed corpus"</pre>
           <p class="blocklabel">what that prints</p>
           <pre class="out verbatim">route "why do we keep attempts in postgres"
   terms why do we keep attempts in postgres
-  distinctive why do we keep attempts in postgres
+  distinctive keep attempts postgres
   purpose behavior 3
   purpose rationale 3
   docs/decisions/0001-store-attempts-in-postgres.md — The queue keeps every
     delivery attempt in Postgres. [asserted: nobody accepted this document]
     [draft: replaced by ACME-DR-0002,
     docs/decisions/0002-deliver-at-least-once.md]
-    matched attempts in postgres, rank 1 of 1</pre>
+    matched attempts postgres, rank 1 of 1</pre>
       </div>
     </div>
   </div>
