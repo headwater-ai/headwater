@@ -628,8 +628,25 @@ const NO_VERB: &str = concat!(
     r#"if [ -n "$hw_e" ]; then "#,
     r#"case $hw_e in *[!-A-Za-z0-9_./:@+~\ ]*) hw_e='that this hook found';; *) hw_e="at $hw_e";; esac; "#,
     r#"hw_l="Headwater: the headwater engine $hw_e has no hook verb, so $hw_w. "#,
-    r#"Install the release of headwater that wrote this hook, or a later one."; else "#,
+    "<its release>\"; else ",
 );
+
+/// The command that updates the plugin, as `hw_x`, for the harness that runs the
+/// entry. A backtick in double quotes would run it.
+const UPDATE: &str = concat!(
+    r#"if [ -n "${COPILOT_CLI:-}" ]; then hw_x='`copilot plugin update headwater`'; "#,
+    r#"else hw_x='`claude plugin marketplace update` and then `claude plugin update headwater`'; fi; "#,
+);
+
+/// What [`NO_VERB`] advises, and what the plugin says in its place (#2987). The
+/// pin of a repository can refuse the release that wrote the plugin, so that
+/// line names none. An update of the plugin adds no verb to the engine, so the
+/// engine comes first.
+const ITS_RELEASE: &str = "Install the release of headwater that wrote this hook, or a later one.";
+const THE_PLUGIN: &str =
+    "Install an engine that has that verb and that this repository admits. If this repository \
+     admits no such engine, this plugin does not fit it. When the marketplace of this plugin \
+     holds a plugin that fits, run $hw_x.";
 
 /// How `sh` reads the line `engine_source` of the declaration under `hw_root`
 /// with no other program (HW-DR-0189). It leaves `hw_g` empty where the
@@ -707,9 +724,15 @@ fn print(copilot: &str, other: &str, times: usize) -> String {
 
 /// What the entry of a moment that speaks does next, with `undone` for what
 /// did not happen, and `copilot` and `other` for the object of each harness.
-fn say(undone: &str, copilot: &str, other: &str) -> String {
+/// The plugin says what it needs in place of a release to install.
+fn say(place: Place, undone: &str, copilot: &str, other: &str) -> String {
+    let (update, advice) = match place {
+        Place::Plugin(_) => (UPDATE, THE_PLUGIN),
+        Place::Repository | Place::Copilot => ("", ITS_RELEASE),
+    };
+    let no_verb = NO_VERB.replace("<its release>", advice);
     format!(
-        "hw_w='{undone}'; {NO_VERB}{}fi; {}",
+        "hw_w='{undone}'; {update}{no_verb}{}fi; {}",
         no_engine(""),
         print(copilot, other, 1)
     )
@@ -805,35 +828,25 @@ fn finding(place: Place, before: &str, not_loaded: &str) -> String {
 /// The entry of the plugin on `SessionStart`. With no engine it says so in
 /// one line, as the entry of a repository does, unless the project commits
 /// that entry. Where the repository pins an engine, it says when the one that it
-/// found does not meet the pin. Where the repository pins none, it says when that
-/// engine is not `version`, the engine that wrote the plugin. The version of the
-/// engine goes into a JSON string as it is, so any other text than a version is
-/// left out of the line.
+/// found does not meet the pin, and when the plugin does not (#2987). Where the
+/// repository pins none, it says when that engine is not `version`, the engine
+/// that wrote the plugin. The version of the engine goes into a JSON string as
+/// it is, so any other text than a version is left out of the line.
 pub fn version_command(version: &str) -> String {
     const ITS_VERSION: &str = r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#;
     const SOURCE: &str = "hw_source; ";
-    let compare = concat!(
-        r#"[ "$hw_v" = 'VERSION' ] && exit 0; "#,
-        r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version'; hw_o='the engine of this host';; "#,
-        r#"*) hw_o="engine $hw_v";; esac; "#,
-        r#"hw_l="Headwater: the plugin is of engine VERSION, and the headwater that its hooks run is $hw_v. "#,
-        r#"The hooks can differ from the ones this repository expects. "#,
-        r#"Install engine VERSION, or use the plugin that $hw_o wrote."; "#,
-        r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '{"additionalContext":"%s"}\n' "$hw_l"; "#,
-        r#"else printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$hw_l" "$hw_l"; fi; exit 0"#,
-    );
     let command = format!(
-        "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {ITS_VERSION}{}{}",
+        "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {ITS_VERSION}{}exit 0",
         finding(Place::Plugin(version), SOURCE, &session_not_loaded()),
         (SESSION_COMMITTED.to_string() + &COPILOT_COMMITTED.replace("ENTRY", A_SESSION_ENTRY))
             .replace("UNDONE", SESSION_UNDONE),
-        say_at_the_start(&harness_engines::named_in_the_line()),
-        harness_engines::compared(&print(SESSION_COPILOT, SESSION_OTHER, 2)),
-        compare.replace("VERSION", version)
+        say_at_the_start(harness_engines::NAMED_IN_THE_LINE),
+        harness_engines::compared(version, &print(SESSION_COPILOT, SESSION_OTHER, 2), UPDATE),
     );
     // Two branches read the source, and the command has a limit of length.
     let once = command.replace(READ_SOURCE, SOURCE);
-    once.replacen(SOURCE, &format!("hw_source() {{ {READ_SOURCE}}}; "), 1)
+    let pin = harness_engines::pin(version);
+    once.replacen(SOURCE, &format!("hw_source() {{ {READ_SOURCE}}}; {pin}"), 1)
 }
 
 /// The format of the object that gives a harness but the Copilot CLI a line for
@@ -884,7 +897,7 @@ impl HookEntry {
         let find = finding(place, &before, &self.not_loaded(event));
         let call = place.call(self.hook, event);
         let say = match self.spoken(event) {
-            Some((undone, copilot, other)) => say(undone, copilot, &other),
+            Some((undone, copilot, other)) => say(place, undone, copilot, &other),
             None => String::new(),
         };
         format!("{find}{call}{say}exit 0")
@@ -947,7 +960,7 @@ impl HookEntry {
             let find = FIND_0_18.replace("HOOKS", Place::Repository.hooks());
             return format!("{find}[ -z \"$hw_e\" ] || exit 0; {}", say_at_the_start(""));
         }
-        self.command_before_the_guard(&say("UNDONE", "<copilot>", "<other>"))
+        self.command_before_the_guard(&say(Place::Repository, "UNDONE", "<copilot>", "<other>"))
     }
 
     /// The command of a moment in a release whose entries held [`FIND_0_18`],
@@ -1132,6 +1145,22 @@ fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>,
 /// can.
 pub fn unreadable(existing: &[u8]) -> Option<String> {
     members_of(existing).err()
+}
+
+/// Whether the settings file `existing` enables a plugin named `headwater`, of
+/// any marketplace (#2987). Claude Code says that the value `true` alone turns
+/// on a plugin of a marketplace, and so a list of versions does not.
+pub fn enables_the_plugin(existing: &[u8]) -> bool {
+    use headwater_yaml::json::Json;
+    let ours = |name: &str| name == "headwater" || name.starts_with("headwater@");
+    members_of(existing).is_ok_and(|root| {
+        root.iter().any(|(name, value)| match value {
+            Json::Object(plugins) if name == "enabledPlugins" => plugins
+                .iter()
+                .any(|(plugin, value)| ours(plugin) && *value == Json::Bool(true)),
+            _ => false,
+        })
+    })
 }
 
 /// Decide one JSON file from the bytes already there.

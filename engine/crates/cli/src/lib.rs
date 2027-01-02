@@ -1168,7 +1168,8 @@ pub enum Verb {
             requires = "harness",
             help = "write nothing, and exit 1 when a path of the harness set does not hold the \
                     bytes of this release, a JSON file of it lacks an entry, or a hook \
-                    script of an earlier release is there"
+                    script of an earlier release is there. In a repository that enables the \
+                    plugin, an absent file is no finding unless the repository selects codex"
         )]
         check: bool,
     },

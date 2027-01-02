@@ -608,7 +608,14 @@ fn the_version_line_compares_the_whole_version_and_names_both() {
             "SessionStart"
         );
         let copilot = run(&path, &[("COPILOT_CLI", "1")]);
-        assert_eq!(line(&copilot, &["additionalContext"]), person);
+        assert!(
+            person.ends_with(&format!("run {CLAUDE_UPDATE}.")),
+            "{person}"
+        );
+        assert_eq!(
+            line(&copilot, &["additionalContext"]),
+            person.replace(CLAUDE_UPDATE, COPILOT_UPDATE)
+        );
         assert!(!copilot.contains("systemMessage"));
     }
 }
@@ -1041,7 +1048,11 @@ fn one_plugin_runs_the_build_that_each_of_two_repositories_pins() {
                 assert_eq!(text(&output.stderr), "", "{what}");
                 assert_eq!(marked(&marks), [expected], "{what}");
                 if entry.moment == "version" {
-                    assert_eq!(text(&output.stdout), "", "the pin is met");
+                    // The engine meets the pin, and this plugin does not.
+                    let out = text(&output.stdout);
+                    let named = format!("This plugin is of engine {ENGINE}, and the range");
+                    assert!(out.contains(&named), "{out}");
+                    assert!(!out.contains("Install"), "{out}");
                 }
                 if entry.moment == "read" {
                     assert!(text(&output.stdout).contains("docs/answers/main.md"));
@@ -1329,8 +1340,40 @@ fn a_hostile_pin_runs_nothing_and_reaches_no_path_outside_the_folder() {
     assert_eq!(held, 24 * 2 * 5 * 2 * 2);
 }
 
+/// What updates the plugin in Claude Code, and in the Copilot CLI.
+const CLAUDE_UPDATE: &str =
+    "`claude plugin marketplace update` and then `claude plugin update headwater`";
+const COPILOT_UPDATE: &str = "`copilot plugin update headwater`";
+
+/// What a plugin that does not fit can cause.
+const CAN_DIFFER: &str = "Its hooks can differ from the ones that this repository expects.";
+
+/// The sentences for the plugin that `engine` wrote, where a range refuses it.
+fn refused_by_the_range(engine: &str) -> String {
+    format!(
+        " This plugin is of engine {engine}, and the range does not admit that version. \
+         {CAN_DIFFER} {}",
+        when_it_holds("a plugin that fits")
+    )
+}
+
+/// The advice that updates the plugin, in the words for Claude Code.
+fn when_it_holds(what: &str) -> String {
+    format!("When the marketplace of this plugin holds {what}, run {CLAUDE_UPDATE}.")
+}
+
+/// The line where the plugin cannot judge the pin.
+fn not_judged(plugin: &str, engine: &str) -> String {
+    format!(
+        "Headwater: the plugin is of engine {plugin}, and the headwater that its hooks run is \
+         {engine}. The plugin could not compare the two with every key that can pin an engine in \
+         .headwater/taxonomy.yml, so it cannot say whether they fit this repository. To get the \
+         plugin that its marketplace holds, run {CLAUDE_UPDATE}."
+    )
+}
+
 /// The line that the entry on `SessionStart` prints, or nothing. The two
-/// harnesses get one text.
+/// harnesses get one text, but for the command that updates the plugin.
 fn said_at_the_start(plugin: &Path, project: &Path, path: &str, home: &str) -> String {
     let entries = entries(plugin);
     let entry = entries.iter().find(|entry| entry.moment == "version");
@@ -1351,16 +1394,269 @@ fn said_at_the_start(plugin: &Path, project: &Path, path: &str, home: &str) -> S
     let person = run(&[], &["systemMessage"]);
     let model = run(&[], &["hookSpecificOutput", "additionalContext"]);
     let copilot = run(&[("COPILOT_CLI", "1")], &["additionalContext"]);
-    assert_eq!((&model, &copilot), (&person, &person));
+    assert_eq!(model, person);
+    assert_eq!(copilot, person.replace(CLAUDE_UPDATE, COPILOT_UPDATE));
+    assert!(!person.contains(COPILOT_UPDATE), "{person}");
     person
 }
 
-/// The four rows of the table in `docs/interfaces/headwater-hook.md`.
+/// The plugin compares its own version with the pin, also where the engine
+/// meets it (#2987). Each row is a row of ruling 1 in
+/// `docs/interfaces/headwater-hook.md`.
+#[test]
+fn the_start_of_a_session_names_a_plugin_that_the_pin_does_not_admit() {
+    const PLUGIN: &str = "0.22.0";
+    let plugin = a_plugin_of("plugin-unfit", PLUGIN, &[]);
+    let project = a_declared_project("plugin-unfit-declared");
+    let host = Scratch::new("plugin-unfit-host");
+    let (home, marks) = (shell(&host.0), host.0.join("marks"));
+    let engine = |version: &str, label: &str| {
+        let at = host.0.join(format!("{version}-{label}").replace(' ', "-"));
+        a_marked_stub(&at, &marks, "run", version, label)
+    };
+    let say = |pin: &str, path: &str| {
+        pinned(&project.0, pin);
+        said_at_the_start(&plugin.0, &project.0, path, &home)
+    };
+    let asks = |pin: &str| format!("Headwater: this repository asks for {pin}");
+    let runs = |pin: &str, runs: &str| {
+        format!(
+            "{}, and the headwater that the hooks of this plugin run is {runs}. Install that \
+             engine on the PATH or in ~/.local/share/headwater/engines.",
+            asks(pin)
+        )
+    };
+    let public = format!(" The public releases are at {PUBLIC}");
+    let unfit = refused_by_the_range(PLUGIN);
+    let (range, r1) = ("engine: \">=0.16 <0.17\"\n", "engine_label: acme-r1\n");
+    let (in_it, this) = (engine("0.16.1", "acme-r1"), engine(PLUGIN, "acme-r1"));
+    let none = without_the_engine();
+    let long = format!("engine: \">=0.16{}<0.17\"\n", " ".repeat(190));
+
+    for (pin, path, line) in
+        [
+            // The case of the adopter: the engine is right, and the plugin is ahead.
+            (
+                range.to_string(),
+                &in_it,
+                format!("{}.{unfit}", asks("engine >=0.16 <0.17")),
+            ),
+            (
+                range.to_string(),
+                &this,
+                format!("{}{unfit}{public}", runs("engine >=0.16 <0.17", PLUGIN)),
+            ),
+            ("engine: \">=0.16\"\n".to_string(), &in_it, String::new()),
+            ("engine: \">=0.16\"\n".to_string(), &this, String::new()),
+            // An update of the plugin is no remedy for an engine alone.
+            (
+                "engine: \">=0.16\"\n".to_string(),
+                &engine("0.1.0", ""),
+                format!("{}{public}", runs("engine >=0.16", "0.1.0")),
+            ),
+            // The range decides with a label beside it, read or not.
+            (
+                format!("{range}{r1}"),
+                &in_it,
+                format!(
+                    "{}.{unfit}",
+                    asks("engine >=0.16 <0.17 and engine_label acme-r1")
+                ),
+            ),
+            (
+                format!("{range}\"engine_label\": acme-r1\n"),
+                &in_it,
+                format!(
+                "{}.{unfit}",
+                asks("engine >=0.16 <0.17 and the value of engine_label in .headwater/taxonomy.yml")
+            ),
+            ),
+            (
+                format!("{range}engine_label: acme-r9\n"),
+                &in_it,
+                format!(
+                    "{}{unfit}{public}",
+                    runs(
+                        "engine >=0.16 <0.17 and engine_label acme-r9",
+                        "0.16.1 with the build label acme-r1"
+                    )
+                ),
+            ),
+            (format!("engine: \">=0.16\"\n{r1}"), &in_it, String::new()),
+            // A label alone names one build, and its version is the one to have.
+            (r1.to_string(), &this, String::new()),
+            (
+                r1.to_string(),
+                &engine("0.21.2", "acme-r1"),
+                format!(
+                "{}. The engine that the hooks run has that label and is of version 0.21.2, and \
+                 this plugin is of engine {PLUGIN}. {CAN_DIFFER} {}",
+                asks("engine_label acme-r1"),
+                when_it_holds("a plugin of engine 0.21.2")
+            ),
+            ),
+            (
+                r1.to_string(),
+                &engine("0.21.2", "acme-r2"),
+                format!(
+                    "{}{public}",
+                    runs(
+                        "engine_label acme-r1",
+                        "0.21.2 with the build label acme-r2"
+                    )
+                ),
+            ),
+            // No version of that engine reads, so nothing can be told.
+            (
+                r1.to_string(),
+                &engine("a version", "acme-r1"),
+                String::new(),
+            ),
+            (r1.to_string(), &engine("latest", "acme-r1"), String::new()),
+            // The neutral line.
+            (
+                format!("engine: \">=0.2 bogus\"\n{r1}"),
+                &engine("0.21.2", "acme-r1"),
+                not_judged(PLUGIN, "0.21.2"),
+            ),
+            (
+                format!("engine: \">=0.2 bogus\"\n{r1}"),
+                &this,
+                String::new(),
+            ),
+            (
+                "engine_label: a/b\n".to_string(),
+                &engine("0.21.2", ""),
+                not_judged(PLUGIN, "0.21.2"),
+            ),
+            // No pin.
+            (String::new(), &this, String::new()),
+            (
+                String::new(),
+                &engine("0.21.2", ""),
+                format!(
+                "Headwater: the plugin is of engine {PLUGIN}, and the headwater that its hooks \
+                 run is 0.21.2. The hooks can differ from the ones this repository expects. \
+                 Install engine {PLUGIN}, or use the plugin that engine 0.21.2 \
+                 wrote. {}",
+                when_it_holds("that plugin")
+            ),
+            ),
+            // A range that reads and that no line prints.
+            (
+                long,
+                &in_it,
+                format!(
+                    "{}.{unfit}",
+                    asks("the value of engine in .headwater/taxonomy.yml")
+                ),
+            ),
+            (
+                "engine: \">=0.16\t<0.17\"\n".to_string(),
+                &in_it,
+                format!(
+                    "{}.{unfit}",
+                    asks("the value of engine in .headwater/taxonomy.yml")
+                ),
+            ),
+        ]
+    {
+        let said = say(&pin, path);
+        assert_eq!(said, line, "{pin}");
+        // The neutral line and each line of a pin advise no engine of a release.
+        assert!(pin.is_empty() || !said.contains("Install engine"), "{said}");
+        // The value of the source is the last text, where a line names it.
+        let said = say(&format!("{pin}engine_source: ask us\n"), path);
+        let source =
+            " The line engine_source of .headwater/taxonomy.yml in this repository states \
+                      where its engine comes from: ask us";
+        assert_eq!(said, line.replace(&public, source), "{pin}");
+    }
+
+    // With no engine, the line for that also names a plugin that the range
+    // refuses. A label alone cannot say what its build is.
+    let today = say("", &none);
+    let rest = today.strip_prefix("Headwater: ").expect("opens so");
+    for pin in [
+        range.to_string(),
+        format!("{range}{r1}"),
+        format!("{range}\"engine_label\": acme-r1\n"),
+    ] {
+        let said = say(&pin, &none);
+        assert!(said.starts_with(&asks("engine >=0.16 <0.17")), "{said}");
+        assert!(said.ends_with(&format!(".{unfit} Also, {rest}")), "{said}");
+    }
+    for (pin, named) in [
+        ("engine: \">=0.16\"\n", "engine >=0.16"),
+        (r1, "engine_label acme-r1"),
+    ] {
+        assert_eq!(say(pin, &none), format!("{}, and {rest}", asks(named)));
+    }
+    // A source that reads as a version is not the version of an engine.
+    let said = say(&format!("{r1}engine_source: 0.21.2\n"), &none);
+    let opens = format!("{}, and no headwater engine", asks("engine_label acme-r1"));
+    assert!(said.starts_with(&opens), "{said}");
+    assert!(!said.contains("This plugin is"), "{said}");
+    assert!(!said.contains("this plugin is"), "{said}");
+}
+
+/// An engine with no `hook` verb. An update of the plugin adds no verb to the
+/// engine, so the line first says to install an engine that has it. It names no
+/// release, because a pin can refuse it. The second range admits this plugin
+/// and this engine, so no other line of the plugin helps there.
+#[test]
+fn an_entry_of_the_plugin_for_an_engine_with_no_verb_names_an_engine_and_the_update() {
+    let plugin = a_plugin("plugin-no-verb");
+    let project = a_declared_project("plugin-no-verb-declared");
+    let host = Scratch::new("plugin-no-verb-host");
+    let refuses = "case $1 in --version) echo 0.16.1; exit 0;; hook) exit 1;; esac";
+    let path = a_stub(&host.0, refuses);
+    let mut held = 0;
+    for pin in ["", "engine: \">=0.1\"\n", "engine: \">=0.16 <0.17\"\n"] {
+        pinned(&project.0, pin);
+        for entry in &entries(&plugin.0) {
+            if !["write", "review"].contains(&entry.moment) {
+                continue;
+            }
+            for (more, update, other) in [
+                (&[][..], CLAUDE_UPDATE, COPILOT_UPDATE),
+                (&[("COPILOT_CLI", "1")][..], COPILOT_UPDATE, CLAUDE_UPDATE),
+            ] {
+                let output = run_entry(&plugin.0, &project.0, entry, "{}", &path, more);
+                assert_eq!(output.status.code(), Some(0));
+                assert_eq!(text(&output.stderr), "");
+                let out = text(&output.stdout);
+                assert!(out.contains("has no hook verb, so "), "{out}");
+                assert!(
+                    out.contains(&format!(
+                        ". Install an engine that has that verb and that this repository admits. \
+                         If this repository admits no such engine, this plugin does not fit it. \
+                         When the marketplace of this plugin holds a plugin that fits, run \
+                         {update}.\""
+                    )),
+                    "{pin}{out}"
+                );
+                assert!(!out.contains(other), "{out}");
+                for release in ["Install engine", "Install the release"] {
+                    assert!(!out.contains(release), "{out}");
+                }
+                assert!(headwater_yaml::json::count(&out, &[]).is_some(), "{out}");
+                held += 1;
+            }
+        }
+    }
+    assert_eq!(held, 3 * 3 * 2);
+}
+
+/// The lines of the table in `docs/interfaces/headwater-hook.md` for the engine.
 #[test]
 fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
     const STATES: &str = "The line engine_source of .headwater/taxonomy.yml in this repository \
                           states where its engine comes from";
-    let plugin = a_plugin("plugin-start");
+    // Each range below that has an end admits the plugin, so a line is of the
+    // engine alone.
+    const PLUGIN: &str = "0.2.5";
+    let plugin = a_plugin_of("plugin-start", PLUGIN, &[]);
     let project = a_declared_project("plugin-start-declared");
     let host = Scratch::new("plugin-start-host");
     let home = shell(&host.0);
@@ -1372,15 +1668,16 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
         pinned(&project.0, pin);
         said_at_the_start(&plugin.0, &project.0, path, &home)
     };
-    let of_this = engine("this", ENGINE, "");
+    let of_this = engine("this", PLUGIN, "");
     let other = engine("other", "0.1.0", "acme-r1");
     let none = without_the_engine();
-    let admits = format!("engine: \">=0.1 <={ENGINE}\"\n");
+    let admits = format!("engine: \">=0.1 <={PLUGIN}\"\n");
 
     // An engine that meets the pin, of the version of the plugin and of another.
     assert_eq!(say(&admits, &of_this), "");
     assert_eq!(say(&admits, &other), "");
-    assert_eq!(say("engine_label: acme-r1\n", &other), "");
+    let same = engine("same", PLUGIN, "acme-r1");
+    assert_eq!(say("engine_label: acme-r1\n", &same), "");
     assert_eq!(say(&format!("{admits}engine_label: acme-r1\n"), &other), "");
 
     // One that does not, by each key and by the two together. The source is
@@ -1422,7 +1719,7 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
             &of_this,
             asks(
                 "engine >=0.1 and engine_label acme-r3",
-                &format!("{ENGINE} with no build label"),
+                &format!("{PLUGIN} with no build label"),
             ),
         ),
         // The label holds and the range does not.
@@ -1525,7 +1822,7 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
     }
     assert!(!marked(&marks).contains(&"REACHED".to_string()));
     // An engine with such a label meets the pin.
-    let dotted = engine("dotted", "0.1.0", "a..b");
+    let dotted = engine("dotted", PLUGIN, "a..b");
     assert_eq!(say("engine_label: a..b\n", &dotted), "");
     assert_eq!(say(&format!("{admits}engine_label: a..b\n"), &dotted), "");
 
@@ -1581,7 +1878,7 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
     let line = asks("engine >=0.4", "0.1.0");
     assert_eq!(
         say_of("engine: \">=0.4\"\n", &on_it),
-        format!("{line}{public}")
+        format!("{line}{}{public}", refused_by_the_range(PLUGIN))
     );
 
     // The longest range that the line prints, and one character more.
@@ -1618,27 +1915,57 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
     }
     let today = say("", &none);
 
-    // With no `awk`, and with a pin that does not read, the plugin compares
-    // what it compared before the pin had a reader.
+    // With no `awk`, and with a key that does not read, the plugin says that it
+    // did not judge the pin. It advises no engine, because a range can refuse it.
     let bare = |engine: &str| format!("{home}/{engine}");
     let pin = "engine: \">=0.2 <0.3\"\n";
     assert_eq!(say(pin, &bare("this")), "");
-    let compared = format!("Headwater: the plugin is of engine {ENGINE}, and the headwater");
+    let neutral = not_judged(PLUGIN, "0.1.0");
     if cfg!(unix) {
         assert_eq!(say(pin, &bare("empty")), today);
-        assert!(say(pin, &bare("other")).starts_with(&compared));
+        assert_eq!(say(pin, &bare("other")), neutral);
+        // Nobody knows there whether the repository states a pin.
+        assert_eq!(say("", &bare("other")), neutral);
+        assert_eq!(
+            say(pin, &bare("odd")),
+            not_judged(PLUGIN, "of an unknown version")
+        );
     }
-    assert!(say("engine: \">=0.2 bogus\"\n", &other).starts_with(&compared));
+    assert_eq!(say("engine: \">=0.2 bogus\"\n", &other), neutral);
     // Here one key holds, and the other one does not read.
     for pin in [
         "engine: \">=0.1\"\n\"engine_label\": acme-r3\n",
         "\"engine\": \">=0.2\"\nengine_label: acme-r1\n",
     ] {
-        assert!(say(pin, &other).starts_with(&compared), "{pin}");
+        assert_eq!(say(pin, &other), neutral, "{pin}");
     }
-    assert!(say("\"engine\": \">=0.2\"\nengine_label: a..b\n", &dotted).starts_with(&compared));
+    let dotted = engine("dotted", "0.1.0", "a..b");
+    assert_eq!(
+        say("\"engine\": \">=0.2\"\nengine_label: a..b\n", &dotted),
+        neutral
+    );
+    let compared = format!("Headwater: the plugin is of engine {PLUGIN}, and the headwater");
     assert!(say("", &other).starts_with(&compared));
     assert_eq!(say("engine_label: a/b\n", &of_this), "");
+
+    // A declaration that the program cannot open states nothing that it knows.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let declaration = project.0.join(".headwater/taxonomy.yml");
+        let allow = |mode: u32| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&declaration, mode).expect("sets the mode");
+        };
+        pinned(&project.0, pin);
+        allow(0o000);
+        // No mode stops root.
+        if std::fs::read(&declaration).is_err() {
+            let said = said_at_the_start(&plugin.0, &project.0, &other, &home);
+            assert_eq!(said, neutral);
+        }
+        allow(0o644);
+    }
 
     // The engine that `hw_engine` names is not the one of the folder.
     let named = format!("hw_engine() {{ printf '%s' '{home}/other/headwater'; }}\n");
@@ -1886,7 +2213,8 @@ fn the_program_of_the_plugin_works_with_the_line_ends_of_windows_and_without_it_
 fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
     use headwater_resolve::release;
     const TABLE: &str = include_str!("../../resolve/tests/engine-ranges.tsv");
-    let plugin = a_plugin("plugin-ranges");
+    const PLUGIN: &str = "5.10.2";
+    let plugin = a_plugin_of("plugin-ranges", PLUGIN, &[]);
     let project = a_declared_project("plugin-ranges-declared");
     let host = Scratch::new("plugin-ranges-host");
     let entries = entries(&plugin.0);
@@ -1906,7 +2234,7 @@ fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
     // and run at once can be busy, where another thread forks between the two.
     let (directory, states) = (host.0.join("engine"), host.0.join("version"));
     a_stub(&directory, &format!("cat '{}'", shell(&states)));
-    let mut counts = [0; 4];
+    let (mut counts, mut admitted) = ([0; 4], 0);
     for (at, line) in TABLE.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -1920,14 +2248,18 @@ fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
         // The declaration refuses a range with one comparator that does not
         // read, and a range that names a build.
         let pin = release::readable(range).is_ok() && release::names_a_build(range).is_none();
+        // The plugin is of a version that some ranges of the table admit.
+        let fits = pin && release::satisfies(range, PLUGIN).expect("both read");
         let (expected, count) = match (pin, answer) {
-            (false, _) => ("the plugin is of engine", 0),
-            (true, "yes") => ("", 1),
+            (false, _) => ("could not compare the two with every key", 0),
+            (true, "yes") if fits => ("", 1),
+            (true, "yes") => ("This plugin is of engine", 1),
             (true, "no") => ("this repository asks for", 2),
             // The version does not read, so it does not meet the pin.
             (true, _) => ("this repository asks for", 3),
         };
         counts[count] += 1;
+        admitted += usize::from(fits);
         pinned(&project.0, &format!("engine: \"{range}\"\n"));
         std::fs::write(&states, format!("{version}\n")).expect("writes");
         for (awk, path) in &paths {
@@ -1950,11 +2282,14 @@ fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
                 let what = format!("line {}, {awk}, {}: {out}", at + 1, sh.display());
                 assert_eq!(out.is_empty(), expected.is_empty(), "{what}");
                 assert!(out.contains(expected), "{what}");
+                let named = out.contains("the range does not admit that version");
+                assert_eq!(named, pin && !fits, "{what}");
             }
         }
     }
     assert!(counts.iter().all(|count| *count >= 10), "{counts:?}");
     assert!(counts.iter().sum::<usize>() >= 110, "{counts:?}");
+    assert!(admitted >= 10, "{admitted} ranges admit the plugin");
 }
 
 #[test]
