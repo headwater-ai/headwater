@@ -49,6 +49,7 @@ identifier_schemes:
   decision_id: {pattern: \"DR-{namespace}-{seq:04d}\", namespace: FIX, allocation: minted-once}
 relations:
   governs: {family: governance, from: [decision], to: [code_path], cardinality: many}
+  cites: {family: evidence, from: [decision], to: [code_path], cardinality: many}
 anchors:
   code_path: {resolver: source-tree}
 shelves:
@@ -666,11 +667,7 @@ fn a_target_is_left_out_only_where_the_file_does_not_state_it() {
     const LIST: &str = "in a list that binds nothing here";
     const TWICE: &str = "repeats another target";
     const HINT: &str = "or open it with `{consumer}/`";
-    let tree = Tree::of(&[(
-        "a",
-        "current",
-        "",
-        &[
+    let page: &[&str] = &[
             "src/api/**",
             "{consumer}/src/api/**",
             "{consumer}/app/**",
@@ -679,8 +676,12 @@ fn a_target_is_left_out_only_where_the_file_does_not_state_it() {
             "gone/**",
             "[\"./src/api/**\", \"{consumer}/app/**\", \"src\", \"lost/**\"]",
             "[\"./src/api/**\", \"{consumer}/app/**\", \"src\", \"lost/**\"]",
-        ],
-    )]);
+            // A third copy adds no line, and neither does a repeat of another
+            // relation or of another page.
+            "[\"./src/api/**\", \"{consumer}/app/**\", \"src\", \"lost/**\"]\n  cites:\n    - src/db/b.rs\n    - src/db/b.rs",
+        ];
+    let other: &[&str] = &["src/web/**", "src/web/**"];
+    let tree = Tree::of(&[("a", "current", "", page), ("b", "current", "", other)]);
     let left = |output: &str, prefix: &str| -> Vec<(String, &str, bool)> {
         tree.with(&rules(output, ""), |surface, census, projections| {
             let declaration = &projections.declared[0];
