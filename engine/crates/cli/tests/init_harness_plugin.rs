@@ -1592,6 +1592,12 @@ fn the_start_of_a_session_names_a_plugin_that_the_pin_does_not_admit() {
     ] {
         assert_eq!(say(pin, &none), format!("{}, and {rest}", asks(named)));
     }
+    // A source that reads as a version is not the version of an engine.
+    let said = say(&format!("{r1}engine_source: 0.21.2\n"), &none);
+    let opens = format!("{}, and no headwater engine", asks("engine_label acme-r1"));
+    assert!(said.starts_with(&opens), "{said}");
+    assert!(!said.contains("This plugin is"), "{said}");
+    assert!(!said.contains("this plugin is"), "{said}");
 }
 
 /// An engine with no `hook` verb: the plugin names no release to install,
