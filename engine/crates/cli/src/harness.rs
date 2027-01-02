@@ -29,6 +29,7 @@
 //! earlier release wrote. [`crate::harness_retired`] decides what becomes of
 //! the scripts those commands called.
 
+use crate::harness_engines;
 use crate::harness_selection::Tool;
 
 /// What a member is, which decides where a harness looks for it.
@@ -661,6 +662,10 @@ pub const READ_SOURCE: &str = concat!(
     r##"done < "$hw_d"; [ "$hw_g" != c ] || hw_g=v; fi; "##,
 );
 
+/// The words before the value of `engine_source`, in [`SOURCE_LINE`] and in the
+/// line of the plugin for an engine that the repository does not ask for.
+pub const SOURCE_KEY_TEXT: &str = "The line engine_source of .headwater/taxonomy.yml in this repository states where its engine comes from";
+
 /// The line for no engine, as `hw_l`, from `hw_w` and what [`READ_SOURCE`]
 /// left. A declaration with no `engine_source` gets the public address. A
 /// value is the last text of its line, after words that say whose it is, and a
@@ -676,14 +681,17 @@ pub const SOURCE_LINE: &str = concat!(
 /// What an entry does where no engine answered: it leaves the line in `hw_l`.
 /// A `hw_no_engine_line` of `lib.local.sh` decides the line alone. It calls
 /// nothing but builtins of `sh`, so it works with an empty `PATH`.
-fn no_engine() -> String {
+///
+/// `after` runs where the line is the one of this entry.
+fn no_engine(after: &str) -> String {
     concat!(
         r#"hw_l=; if command -v hw_no_engine_line >/dev/null 2>&1; then "#,
         r#"hw_l=$(hw_engine >/dev/null 2>&1 || :; hw_no_engine_line "$hw_w"); fi; "#,
-        r#"if [ -z "$hw_l" ]; then <read><line>fi; "#,
+        r#"if [ -z "$hw_l" ]; then <read><line><after>fi; "#,
     )
     .replace("<read>", READ_SOURCE)
     .replace("<line>", SOURCE_LINE)
+    .replace("<after>", after)
 }
 
 /// How an entry prints `hw_l`, in `copilot` for the Copilot CLI and in `other`
@@ -702,7 +710,7 @@ fn print(copilot: &str, other: &str, times: usize) -> String {
 fn say(undone: &str, copilot: &str, other: &str) -> String {
     format!(
         "hw_w='{undone}'; {NO_VERB}{}fi; {}",
-        no_engine(),
+        no_engine(""),
         print(copilot, other, 1)
     )
 }
@@ -720,11 +728,11 @@ const SESSION_COPILOT: &str = r#"{"additionalContext":"%s"}"#;
 const SESSION_OTHER: &str = r#"{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}"#;
 
 /// What the entry on `SessionStart` does where no engine answered: it says so
-/// in one line and ends the entry.
-fn say_at_the_start() -> String {
+/// in one line and ends the entry. `after` is that of [`no_engine`].
+fn say_at_the_start(after: &str) -> String {
     format!(
         "hw_w='{SESSION_UNDONE}'; {}{}exit 0",
-        no_engine(),
+        no_engine(after),
         print(SESSION_COPILOT, SESSION_OTHER, 2)
     )
 }
@@ -774,28 +782,37 @@ const SAY_0_17: &str = concat!(
     r#"else printf '<other>\n' "$hw_l"; fi; "#,
 );
 
+/// The last branch of [`FIND`]: where `lib.local.sh` defines no `hw_engine`.
+const ON_THE_PATH: &str = r"hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; ";
+
 /// The `sh` that leaves the path of the engine in `hw_e`, or nothing there. For
-/// the plugin it opens with [`IN_A_PROJECT`] and then `before`. `not_loaded` is
+/// the plugin it opens with [`IN_A_PROJECT`] and then `before`, and it takes the
+/// build that the repository pins before the `PATH` (#2986). `not_loaded` is
 /// what the entry prints where `lib.local.sh` does not load.
 fn finding(place: Place, before: &str, not_loaded: &str) -> String {
-    let first = match place {
-        Place::Repository | Place::Copilot => String::new(),
-        Place::Plugin(version) => IN_A_PROJECT.replace("VERSION", version),
-    };
     let find = FIND
         .replace("HOOKS", place.hooks())
         .replace("<not loaded>", not_loaded);
+    let Place::Plugin(version) = place else {
+        return format!("{before}{find}");
+    };
+    let first = IN_A_PROJECT.replace("VERSION", version);
+    let select = format!("{}fi; ", harness_engines::SELECT);
+    let find = find.replace(ON_THE_PATH, &select);
     format!("{first}{before}{find}")
 }
 
 /// The entry of the plugin on `SessionStart`. With no engine it says so in
 /// one line, as the entry of a repository does, unless the project commits
-/// that entry. With an engine it says when that engine is not `version`, the
-/// engine that wrote the plugin. The version of the engine goes into a JSON
-/// string as it is, so any other text than a version is left out of the line.
+/// that entry. Where the repository pins an engine, it says when the one that it
+/// found does not meet the pin. Where the repository pins none, it says when that
+/// engine is not `version`, the engine that wrote the plugin. The version of the
+/// engine goes into a JSON string as it is, so any other text than a version is
+/// left out of the line.
 pub fn version_command(version: &str) -> String {
+    const ITS_VERSION: &str = r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#;
+    const SOURCE: &str = "hw_source; ";
     let compare = concat!(
-        r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#,
         r#"[ "$hw_v" = 'VERSION' ] && exit 0; "#,
         r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version'; hw_o='the engine of this host';; "#,
         r#"*) hw_o="engine $hw_v";; esac; "#,
@@ -805,14 +822,18 @@ pub fn version_command(version: &str) -> String {
         r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '{"additionalContext":"%s"}\n' "$hw_l"; "#,
         r#"else printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$hw_l" "$hw_l"; fi; exit 0"#,
     );
-    format!(
-        "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {}",
-        finding(Place::Plugin(version), "", &session_not_loaded()),
+    let command = format!(
+        "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {ITS_VERSION}{}{}",
+        finding(Place::Plugin(version), SOURCE, &session_not_loaded()),
         (SESSION_COMMITTED.to_string() + &COPILOT_COMMITTED.replace("ENTRY", A_SESSION_ENTRY))
             .replace("UNDONE", SESSION_UNDONE),
-        say_at_the_start(),
+        say_at_the_start(&harness_engines::named_in_the_line()),
+        harness_engines::compared(&print(SESSION_COPILOT, SESSION_OTHER, 2)),
         compare.replace("VERSION", version)
-    )
+    );
+    // Two branches read the source, and the command has a limit of length.
+    let once = command.replace(READ_SOURCE, SOURCE);
+    once.replacen(SOURCE, &format!("hw_source() {{ {READ_SOURCE}}}; "), 1)
 }
 
 /// The format of the object that gives a harness but the Copilot CLI a line for
@@ -849,7 +870,7 @@ impl HookEntry {
                 Place::Repository | Place::Copilot => format!(
                     "{}[ -z \"$hw_e\" ] || exit 0; {}",
                     finding(place, "", &session_not_loaded()),
-                    say_at_the_start()
+                    say_at_the_start("")
                 ),
                 Place::Plugin(version) => version_command(version),
             };
@@ -924,7 +945,7 @@ impl HookEntry {
     pub fn command_0_18(&self) -> String {
         if self.hook == SESSION {
             let find = FIND_0_18.replace("HOOKS", Place::Repository.hooks());
-            return format!("{find}[ -z \"$hw_e\" ] || exit 0; {}", say_at_the_start());
+            return format!("{find}[ -z \"$hw_e\" ] || exit 0; {}", say_at_the_start(""));
         }
         self.command_before_the_guard(&say("UNDONE", "<copilot>", "<other>"))
     }
