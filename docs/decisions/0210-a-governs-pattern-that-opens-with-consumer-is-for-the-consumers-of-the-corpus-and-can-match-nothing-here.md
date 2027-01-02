@@ -75,7 +75,7 @@ On 2027-01-01, with `**/src/test/**` and `**/*Test.java` added to HW-DR-0191, a 
 ### The reports
 
 - `headwater check` names each marked pattern that matched nothing here, in the anchors of its graph report. It is not a finding.
-- `headwater generate` names each `governs` target that a rule file leaves out, with the rule file. That is a target that binds nothing, each member of a list that binds nothing, a target that repeats an earlier one, and the `AGENTS.md` case above. A target gets no such line where the file states the same pattern for another target of the page. The exit status does not change. A page that the filter withholds gives no such line.
+- `headwater generate` names each `governs` target that a rule file leaves out, with the rule file. That is a target that binds nothing, and each member of a list that binds nothing. It is also a target that repeats an earlier one, and the `AGENTS.md` case above. A target gets no such line where the file states the same pattern for another target of the page. The exit status does not change. A page that the filter withholds gives no such line.
 - `headwater new` accepts the target ([HW-DR-0104](0104-an-agent-writes-governs-traces-to-and-cited-in-through-the-verb-and-the-review-of-its-pull-request-is-the-acceptance.md)) and says that it matches nothing here. `headwater explain` says that the pattern is for the consumers.
 
 ### Alternatives refused
