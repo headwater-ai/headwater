@@ -4017,6 +4017,16 @@ fn one_settings_file_does_not_hide_the_plugin_that_the_other_enables() {
     let cannot = format!("headwater: {CLAUDE_HOOKS} cannot take the entries of this release");
     assert!(lines[0].starts_with(&cannot), "{stderr}");
     assert_eq!(lines[1], ONE_OR_THE_OTHER);
+
+    // A path of the set that the step cannot open stops each check.
+    std::fs::remove_file(scratch.0.join(CLAUDE_HOOKS)).expect("removes");
+    std::fs::create_dir(scratch.0.join(CLAUDE_HOOKS)).expect("makes a directory");
+    let checked = scratch.check();
+    refused(&checked, "a directory for Claude Code");
+    let (stdout, stderr) = streams(&checked);
+    assert_eq!(stdout, "");
+    let cannot = format!("headwater: cannot read {CLAUDE_HOOKS}: ");
+    assert!(stderr.starts_with(&cannot), "{stderr}");
 }
 
 /// A settings file of the Copilot CLI that enables no such plugin changes no

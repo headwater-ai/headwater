@@ -753,6 +753,25 @@ pub struct Said {
     pub errors: Vec<String>,
 }
 
+/// The committed settings file of the Copilot CLI, which reads that of Claude
+/// Code too. The step never writes it, so it is no [`Config`].
+const COPILOT_SETTINGS: &str = ".github/copilot/settings.json";
+
+/// The committed settings files that enable the plugin, and none where the
+/// repository does not enable it (#3005).
+///
+/// One `true` is enough. A file that is absent, that does not read, or that
+/// holds another value does not hide the `true` of the other file.
+fn enabling_files(root: &Path) -> Vec<&'static str> {
+    [Config::Settings.path(), COPILOT_SETTINGS]
+        .into_iter()
+        .filter(|path| {
+            let held = crate::harness::read(root, path).ok().flatten();
+            held.is_some_and(|held| enables_the_plugin(&held))
+        })
+        .collect()
+}
+
 /// What `--check` says where the repository enables the plugin, or `None` where
 /// it does not and the check says what it says of each other repository (#2987).
 ///
@@ -765,8 +784,8 @@ pub struct Said {
 /// Codex reads no plugin, so a repository that selects it needs its files.
 pub fn beside_the_plugin(root: &Path, tool: Option<Tool>, found: &Checked<'_>) -> Option<Said> {
     let bytes = |path: &str| crate::harness::read(root, path).ok().flatten();
-    let settings = bytes(Config::Settings.path());
-    if tool == Some(Tool::Codex) || !settings.is_some_and(|held| enables_the_plugin(&held)) {
+    let enabling = enabling_files(root);
+    if tool == Some(Tool::Codex) || enabling.is_empty() {
         return None;
     }
     let is_there = |path: &str| {
@@ -817,8 +836,15 @@ pub fn beside_the_plugin(root: &Path, tool: Option<Tool>, found: &Checked<'_>) -
     said.lines.push(format!(
         "the repository enables the plugin `headwater` in {}. This check cannot see an installed \
          plugin: `headwater init --harness --check --plugin <dir>` checks the folder that you keep",
-        Config::Settings.path()
+        enabling.join(" and ")
     ));
+    if tool != Some(Tool::CopilotCli) && enabling == [COPILOT_SETTINGS] {
+        said.lines.push(format!(
+            "Claude Code does not read {COPILOT_SETTINGS}: to enable the plugin there too, add \
+             the same member to {}",
+            Config::Settings.path()
+        ));
+    }
     if !said.errors.is_empty() {
         said.errors.push(
             "a repository uses the committed files or the plugin. To keep the plugin, delete by \
