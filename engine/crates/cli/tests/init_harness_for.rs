@@ -24,6 +24,7 @@ const CLAUDE_AGENT: &str = ".claude/agents/headwater-maintainer.md";
 const CLAUDE_HOOKS: &str = ".claude/settings.json";
 const COPILOT_AGENT: &str = ".github/agents/headwater-maintainer.agent.md";
 const COPILOT_HOOKS: &str = ".github/hooks/headwater.json";
+const COPILOT_SETTINGS: &str = ".github/copilot/settings.json";
 const DECLARATION: &str = "# A declaration.\ntaxonomy:\n  package: acme/one\n  version: 1.0.0\n\
                            \ncorpus:\n  root: docs\n";
 
@@ -3601,6 +3602,24 @@ fn not_judged(absent: usize, total: usize, of: &str) -> String {
     )
 }
 
+/// The same text where `files` enables the plugin, and not the settings file of
+/// Claude Code alone.
+fn enabled_in(files: &str, said: &str) -> String {
+    said.replace(
+        &format!("in {CLAUDE_HOOKS}. This check"),
+        &format!("in {files}. This check"),
+    )
+}
+
+/// The line after it where the settings file of the Copilot CLI alone enables
+/// the plugin, in a repository that Claude Code can also use.
+const NOT_FOR_CLAUDE: &str =
+    "Claude Code does not read .github/copilot/settings.json: to enable the plugin there too, add \
+     the same member to .claude/settings.json\n";
+
+/// A text that enables the plugin.
+const ENABLES: &str = "{\"enabledPlugins\": {\"headwater@acme\": true}}\n";
+
 /// What the check says last on standard error where a committed copy is wrong.
 const ONE_OR_THE_OTHER: &str =
     "headwater: a repository uses the committed files or the plugin. To keep the plugin, delete by \
@@ -3650,6 +3669,25 @@ fn a_check_of_a_repository_that_enables_the_plugin_calls_no_file_absent() {
     }
 }
 
+/// The texts of a settings file that read as JSON and enable no such plugin.
+const ENABLES_NOTHING: [&str; 15] = [
+    "{\"enabledPlugins\": {\"headwater@acme\": false}}",
+    "{\"enabledPlugins\": {\"headwater@acme\": [\"1.0.0\"]}}",
+    "{\"enabledPlugins\": {\"headwater@acme\": \"true\"}}",
+    "{\"enabledPlugins\": {\"headwater@acme\": null}}",
+    "{\"enabledPlugins\": {\"headwater-x@m\": true}}",
+    "{\"enabledPlugins\": {\"headwaterx\": true}}",
+    "{\"enabledPlugins\": {\"x@headwater\": true}}",
+    "{\"enabledPlugins\": {\"Headwater@m\": true}}",
+    "{\"enabledPlugins\": [\"headwater@acme\"]}",
+    "{\"enabledPlugins\": true}",
+    "{\"headwater@acme\": true}",
+    "{\"plugins\": {\"headwater@acme\": true}}",
+    "{\"enabledPlugins\": {\"x-headwater@acme\": true}}",
+    "{\"enabledPlugins\": {\"myheadwater@acme\": true}}",
+    "{\"x\": {\"enabledPlugins\": {\"headwater@acme\": true}}}",
+];
+
 /// No other value enables the plugin, and the check then gives the output of a
 /// repository with no such member.
 #[test]
@@ -3668,23 +3706,7 @@ fn a_check_of_a_repository_that_enables_no_such_plugin_says_what_it_said() {
     assert!(lines.contains(&lacks.as_str()), "{lines:?}");
     let absent = lines.iter().filter(|line| line.ends_with(" is absent"));
     assert_eq!(absent.count(), 10);
-    for text in [
-        "{\"enabledPlugins\": {\"headwater@acme\": false}}",
-        "{\"enabledPlugins\": {\"headwater@acme\": [\"1.0.0\"]}}",
-        "{\"enabledPlugins\": {\"headwater@acme\": \"true\"}}",
-        "{\"enabledPlugins\": {\"headwater@acme\": null}}",
-        "{\"enabledPlugins\": {\"headwater-x@m\": true}}",
-        "{\"enabledPlugins\": {\"headwaterx\": true}}",
-        "{\"enabledPlugins\": {\"x@headwater\": true}}",
-        "{\"enabledPlugins\": {\"Headwater@m\": true}}",
-        "{\"enabledPlugins\": [\"headwater@acme\"]}",
-        "{\"enabledPlugins\": true}",
-        "{\"headwater@acme\": true}",
-        "{\"plugins\": {\"headwater@acme\": true}}",
-        "{\"enabledPlugins\": {\"x-headwater@acme\": true}}",
-        "{\"enabledPlugins\": {\"myheadwater@acme\": true}}",
-        "{\"x\": {\"enabledPlugins\": {\"headwater@acme\": true}}}",
-    ] {
+    for text in ENABLES_NOTHING {
         scratch.write(CLAUDE_HOOKS, text);
         let checked = scratch.check();
         refused(&checked, text);
@@ -3898,4 +3920,196 @@ fn a_check_beside_the_plugin_names_a_left_out_copy_and_advises_no_write() {
     ] {
         assert!(stdout.contains(&line), "{line}{stdout}");
     }
+}
+
+/// The Copilot CLI reads a settings file of its own, and a member there enables
+/// the plugin as the same member does for Claude Code (#3005). Claude Code does
+/// not read that file, and the check says so where the repository can use it.
+#[test]
+fn a_check_reads_the_settings_file_of_the_copilot_cli_as_it_reads_that_of_claude_code() {
+    let scratch = Scratch::bound("copilot-enabled");
+    for key in ["headwater@acme", "headwater"] {
+        scratch.write(
+            COPILOT_SETTINGS,
+            format!("{{\"enabledPlugins\": {{\"{key}\": true}}}}"),
+        );
+        for (tool, total, last) in [
+            (None, 11, NOT_FOR_CLAUDE),
+            (Some("claude-code"), 7, NOT_FOR_CLAUDE),
+            (Some("copilot-cli"), 7, ""),
+        ] {
+            if let Some(tool) = tool {
+                scratch.select(tool);
+            } else {
+                scratch.write(CONSUMER, DECLARATION);
+            }
+            let of = tool.map_or(String::new(), |tool| format!(" of `{tool}`"));
+            let before = scratch.tree();
+            let checked = scratch.check();
+            succeeded(&checked, key);
+            let said = enabled_in(COPILOT_SETTINGS, &not_judged(total, total, &of));
+            assert_eq!(
+                streams(&checked),
+                (format!("{said}{last}"), String::new()),
+                "{key} {tool:?}"
+            );
+            assert_eq!(scratch.tree(), before);
+        }
+    }
+}
+
+/// Where both files enable the plugin, the check names both.
+#[test]
+fn a_check_names_both_settings_files_where_both_enable_the_plugin() {
+    let scratch = Scratch::bound("both-enabled");
+    scratch.write(CLAUDE_HOOKS, ENABLES);
+    scratch.write(COPILOT_SETTINGS, ENABLES);
+    let checked = scratch.check();
+    succeeded(&checked, "both files");
+    let both = format!("{CLAUDE_HOOKS} and {COPILOT_SETTINGS}");
+    assert_eq!(
+        streams(&checked),
+        (enabled_in(&both, &not_judged(11, 11, "")), String::new())
+    );
+}
+
+/// A `false`, a text that is no JSON, and a path that cannot be read do not
+/// hide the `true` of the other file, and the check names the `true` alone.
+#[test]
+fn one_settings_file_does_not_hide_the_plugin_that_the_other_enables() {
+    const OFF: &str = "{\"enabledPlugins\": {\"headwater@acme\": false}}";
+    const NOT_JSON: &str = "{not JSON";
+
+    let scratch = Scratch::bound("claude-enables");
+    scratch.write(CLAUDE_HOOKS, ENABLES);
+    let claude = (not_judged(11, 11, ""), String::new());
+    for text in [OFF, NOT_JSON] {
+        scratch.write(COPILOT_SETTINGS, text);
+        let checked = scratch.check();
+        succeeded(&checked, text);
+        assert_eq!(streams(&checked), claude, "{text}");
+    }
+    std::fs::remove_file(scratch.0.join(COPILOT_SETTINGS)).expect("removes");
+    std::fs::create_dir(scratch.0.join(COPILOT_SETTINGS)).expect("makes a directory");
+    let checked = scratch.check();
+    succeeded(&checked, "a directory");
+    assert_eq!(streams(&checked), claude, "a directory");
+
+    let scratch = Scratch::bound("copilot-enables");
+    scratch.write(COPILOT_SETTINGS, ENABLES);
+    let copilot = |total, of: &str| enabled_in(COPILOT_SETTINGS, &not_judged(total, total, of));
+    scratch.write(CLAUDE_HOOKS, OFF);
+    let checked = scratch.check();
+    succeeded(&checked, "`false` for Claude Code");
+    let said = format!("{}{NOT_FOR_CLAUDE}", copilot(11, ""));
+    assert_eq!(streams(&checked), (said, String::new()));
+
+    // The settings file of Claude Code is also a file of the set, so the check
+    // judges one that does not read, and it calls no other file absent.
+    scratch.write(CLAUDE_HOOKS, NOT_JSON);
+    let checked = scratch.check();
+    refused(&checked, "no JSON for Claude Code");
+    let (stdout, stderr) = streams(&checked);
+    let said = enabled_in(COPILOT_SETTINGS, &not_judged(10, 11, ""));
+    assert_eq!(stdout, format!("{said}{NOT_FOR_CLAUDE}"));
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 2, "{stderr}");
+    let cannot = format!("headwater: {CLAUDE_HOOKS} cannot take the entries of this release");
+    assert!(lines[0].starts_with(&cannot), "{stderr}");
+    assert_eq!(lines[1], ONE_OR_THE_OTHER);
+}
+
+/// A settings file of the Copilot CLI that enables no such plugin changes no
+/// byte of the output, and neither does the file of one person.
+#[test]
+fn a_copilot_settings_file_that_enables_no_such_plugin_changes_no_output() {
+    let scratch = Scratch::bound("copilot-not-enabled");
+    let today = scratch.check();
+    refused(&today, "no file");
+    let today = streams(&today);
+    assert!(today.1.contains("is absent"), "{}", today.1);
+    for text in ENABLES_NOTHING.into_iter().chain(["{not JSON", ""]) {
+        scratch.write(COPILOT_SETTINGS, text);
+        let checked = scratch.check();
+        refused(&checked, text);
+        assert_eq!(streams(&checked), today, "{text}");
+    }
+    std::fs::remove_file(scratch.0.join(COPILOT_SETTINGS)).expect("removes");
+    scratch.write(".github/copilot/settings.local.json", ENABLES);
+    let checked = scratch.check();
+    refused(&checked, "the settings of one person");
+    assert_eq!(streams(&checked), today);
+}
+
+/// Codex reads no plugin, whichever file enables it.
+#[test]
+fn a_check_under_codex_does_not_ask_the_copilot_settings_file() {
+    let scratch = Scratch::bound("copilot-enabled-codex");
+    scratch.select("codex");
+    let today = scratch.check();
+    refused(&today, "no file");
+    scratch.write(COPILOT_SETTINGS, ENABLES);
+    let checked = scratch.check();
+    refused(&checked, "no file, beside the plugin");
+    assert_eq!(streams(&checked), streams(&today));
+    assert!(err(&checked).contains("is absent"));
+}
+
+/// The step writes the set beside either file, as it does with none, and it
+/// does not touch the settings file of the Copilot CLI.
+#[test]
+fn the_step_writes_the_set_beside_each_settings_file_that_enables_the_plugin() {
+    for both in [false, true] {
+        let scratch = Scratch::bound("copilot-write");
+        let plain = Scratch::bound("copilot-write-plain");
+        scratch.write(COPILOT_SETTINGS, ENABLES);
+        if both {
+            scratch.write(CLAUDE_HOOKS, ENABLES);
+            plain.write(CLAUDE_HOOKS, ENABLES);
+        }
+        let wrote = scratch.run(&["init", "--harness"]);
+        succeeded(&wrote, "the step");
+        let as_plain = plain.run(&["init", "--harness"]);
+        succeeded(&as_plain, "the step with no Copilot file");
+        assert_eq!(streams(&wrote), streams(&as_plain), "{both}");
+        assert_eq!(scratch.read(COPILOT_SETTINGS), ENABLES);
+        for path in every_path() {
+            assert_eq!(scratch.read(&path), plain.read(&path), "{path}");
+        }
+        let checked = scratch.check();
+        succeeded(&checked, "the check after the step");
+        let full = "the 11 files of the harness set hold the bytes of this release";
+        let (files, last) = if both {
+            (format!("{CLAUDE_HOOKS} and {COPILOT_SETTINGS}"), "")
+        } else {
+            (COPILOT_SETTINGS.to_string(), NOT_FOR_CLAUDE)
+        };
+        let said = enabled_in(&files, PLUGIN_ENABLED);
+        assert_eq!(
+            streams(&checked),
+            (format!("{full}\n{said}\n{last}"), String::new())
+        );
+    }
+}
+
+/// A wrong copy fails beside the Copilot settings file too.
+#[test]
+fn a_check_beside_the_copilot_settings_file_judges_a_copy_that_is_there() {
+    const SWEEP: &str = ".claude/skills/headwater-sweep/SKILL.md";
+    let scratch = Scratch::bound("copilot-enabled-copy");
+    scratch.write(COPILOT_SETTINGS, ENABLES);
+    scratch.write(SWEEP, "# Ours\n");
+    let checked = scratch.check();
+    refused(&checked, "one wrong copy");
+    let said = enabled_in(COPILOT_SETTINGS, &not_judged(10, 11, ""));
+    assert_eq!(
+        streams(&checked),
+        (
+            format!("{said}{NOT_FOR_CLAUDE}"),
+            format!(
+                "headwater: {SWEEP} differs from this release, and the step did not write it\n\
+                 {ONE_OR_THE_OTHER}\n"
+            )
+        )
+    );
 }
