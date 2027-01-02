@@ -934,6 +934,7 @@ fn a_path_one_kind_claims_now_and_two_claim_once_cited_is_refused_as_the_check_r
     let bound = headwater_graph::edges::bind(
         &["corpus/code/gadget.rs".to_string()],
         &asserter,
+        None,
         &["code_path".to_string(), "test_site".to_string()],
         &loaded.index,
         &loaded.relations,

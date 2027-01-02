@@ -471,6 +471,18 @@ fn a_removed_governs_edge_that_opens_with_root_is_read_from_the_corpus_root() {
     );
 }
 
+/// A prior pattern for the consumers governed each file it matched here, so
+/// its removal is reported as the removal of any other (HW-DR-0210).
+#[test]
+fn a_removed_pattern_for_the_consumers_is_read_without_its_mark() {
+    let run = rooted_run(
+        &[ROOTED],
+        "scope-ratchet-consumer-before",
+        &mut Cache::disabled(),
+    );
+    assert_eq!(sorted_paths(&run), [ROOTED_LOST], "{:?}", findings(&run));
+}
+
 /// The control. A prior that is the current version, `{root}` and all, gives
 /// no finding, so the decisive case reads the prior and not the tree.
 #[test]

@@ -2792,23 +2792,24 @@ fn propose_edges(
         }
 
         let asserter = minting.map(|minting| minting.id.as_str()).unwrap_or("");
-        let (target_path, target_kind, anchor) = match bind_target(sources, far, target, asserter) {
-            Bound::Document { path, kind } => (path, kind, None),
-            Bound::Anchor(anchored) => (target.clone(), None, Some(anchored)),
-            Bound::NoDocument => {
-                return Err(Refusal::TargetUnresolved {
-                    relation: written.clone(),
-                    target: target.clone(),
-                })
-            }
-            Bound::Refused(why) => {
-                return Err(Refusal::AnchorUnresolved {
-                    relation: written.clone(),
-                    target: target.clone(),
-                    why,
-                })
-            }
-        };
+        let (target_path, target_kind, anchor) =
+            match bind_target(sources, relation, far, target, asserter) {
+                Bound::Document { path, kind } => (path, kind, None),
+                Bound::Anchor(anchored) => (target.clone(), None, Some(anchored)),
+                Bound::NoDocument => {
+                    return Err(Refusal::TargetUnresolved {
+                        relation: written.clone(),
+                        target: target.clone(),
+                    })
+                }
+                Bound::Refused(why) => {
+                    return Err(Refusal::AnchorUnresolved {
+                        relation: written.clone(),
+                        target: target.clone(),
+                        why,
+                    })
+                }
+            };
         if let Some(target_kind) = target_kind {
             if !admits(sources, far, &target_kind) {
                 return Err(Refusal::EndpointNotPermitted {
@@ -2931,7 +2932,13 @@ enum Bound {
 /// comments with `#`, which `comment-scan` reads since #2023. A path that
 /// reaches nothing, a directory, a pattern and a file that does not read as
 /// text are refused in the check's words.
-fn bind_target(sources: &Sources<'_>, far: &[String], target: &str, asserter: &str) -> Bound {
+fn bind_target(
+    sources: &Sources<'_>,
+    relation: &headwater_graph::declarations::Relation,
+    far: &[String],
+    target: &str,
+    asserter: &str,
+) -> Bound {
     use headwater_graph::anchors::Binding;
     use headwater_graph::edges::{Target, Unbound};
 
@@ -2952,6 +2959,7 @@ fn bind_target(sources: &Sources<'_>, far: &[String], target: &str, asserter: &s
     let now = match headwater_graph::edges::bind(
         &[target.to_string()],
         asserter,
+        relation.family.as_deref(),
         far,
         sources.index,
         sources.relations,

@@ -97,6 +97,7 @@ mod generate_unreadable;
 mod generated_unclaimed;
 mod governed_paths;
 mod governed_pipe;
+mod governs_consumer;
 mod governs_leading_wildcard;
 mod governs_region;
 mod governs_root;

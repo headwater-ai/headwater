@@ -233,6 +233,11 @@ pub struct AnchorNode {
     /// A consumer that has only `normalized` has a length-prefixed encoding for
     /// a list, which is an identity and not a path (#1247).
     pub patterns: Vec<String>,
+    /// The patterns of this node that are for the consumers of this corpus and
+    /// that match nothing here. The report names each one, because no rule
+    /// gives a finding for it
+    /// ([HW-DR-0210](../../../../docs/decisions/0210-a-governs-pattern-that-opens-with-consumer-is-for-the-consumers-of-the-corpus-and-can-match-nothing-here.md)).
+    pub unmatched: Vec<String>,
     pub excluded_by: Option<String>,
     pub edges: usize,
 }
@@ -338,6 +343,11 @@ impl Graph {
                         .unwrap_or_else(|| normalized.clone()),
                     patterns: patterns
                         .iter()
+                        .map(|member| member.pattern.clone())
+                        .collect(),
+                    unmatched: patterns
+                        .iter()
+                        .filter(|member| member.consumer && member.matched.is_empty())
                         .map(|member| member.pattern.clone())
                         .collect(),
                     excluded_by: excluded_by.clone(),
@@ -534,6 +544,14 @@ impl Graph {
                     let _ = writeln!(
                         out,
                         "        inside `{}`, which this corpus declares is not corpus content",
+                        visible(&pattern)
+                    );
+                }
+                for pattern in node.unmatched {
+                    let _ = writeln!(
+                        out,
+                        "        `{}` is for the consumers of this corpus, and it matches nothing \
+                         here",
                         visible(&pattern)
                     );
                 }

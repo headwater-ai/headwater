@@ -128,7 +128,9 @@ use crate::{
 use headwater_census::census::Census;
 use headwater_census::harness::{DIRECTORY_FILE, RULE_DIRECTORIES};
 use headwater_check::lifecycle_state::Standing;
+use headwater_graph::anchors::{fill_target, normalize, CONSUMER};
 use headwater_graph::declarations::Direction;
+use headwater_graph::edges::Problem;
 use headwater_graph::Target;
 use headwater_query::Surface;
 use std::collections::{BTreeMap, BTreeSet};
@@ -371,6 +373,11 @@ pub struct Measured {
     /// each at the source's own path. Each one's rule is written with the
     /// pointer alone and is measured, so the run passes (HW-DR-0174).
     pub lacking: Vec<Unwritten>,
+    /// The `governs` targets of an admitted source that no rule file states,
+    /// each at the source's own path: a target that binds nothing, and, in the
+    /// per-directory form, a pattern for the consumers of the corpus that
+    /// matches nothing here (HW-DR-0210). The run passes.
+    pub left_out: Vec<Unwritten>,
     /// The path of every source of [`Measured::collisions`] and
     /// [`Measured::unfilled`]: the sources the output gives no path of their
     /// own, which [`Plan::unserved`] fails the run for (HW-DR-0171).
@@ -387,7 +394,9 @@ pub struct Measured {
     /// The paths the sources that the filter withholds would own, which are
     /// pruned. A path here can also be the path of an admitted source, so the
     /// plan drops each one that it writes (#2989). Not reported, because the
-    /// declaration asked for it.
+    /// declaration asked for it. In the per-directory form it also holds each
+    /// path that a pattern of [`Measured::left_out`] would have, so that a
+    /// file from when the pattern matched is removed.
     pub filtered: Vec<String>,
     /// Whether the filter withheld a document and left no source, which the
     /// plan reports at the declaration (#2989).
@@ -460,6 +469,7 @@ pub fn measure(
             filter.admits(&declaration.membership.name, document.facets) == Admission::Carried
         });
     let withheld_any = !refused.is_empty();
+    let left_out = unstated(surface, declaration, &admitted, prefix);
     let mut sources = governing(surface, admitted);
     let filtered_out = withheld_any && sources.is_empty();
     let filtered: BTreeSet<String> = governing(surface, refused)
@@ -469,11 +479,11 @@ pub fn measure(
     let filtered: Vec<String> = filtered.into_iter().collect();
     sources.sort_by(|a, b| a.0.path.cmp(b.0.path));
     if per_directory(&declaration.output) {
-        return Ok(Measured {
-            filtered,
-            filtered_out,
-            ..directories(surface, declaration, sources)
-        });
+        let mut measured = directories(surface, declaration, sources);
+        measured.filtered.extend(filtered);
+        measured.filtered_out = filtered_out;
+        measured.left_out.extend(left_out);
+        return Ok(measured);
     }
 
     let mut by_path: BTreeMap<String, Vec<_>> = BTreeMap::new();
@@ -497,14 +507,17 @@ pub fn measure(
             }
         };
         let placed = placed(&expanded, prefix);
-        let patterns: Vec<String> = patterns
-            .into_iter()
-            .map(|pattern| format!("{}{pattern}", placed.prefix))
-            .collect();
+        let mut stated: Vec<String> = Vec::new();
+        for governed in patterns {
+            let pattern = stated_as(governed.pattern, governed.consumer, &placed.prefix);
+            if !stated.contains(&pattern) {
+                stated.push(pattern);
+            }
+        }
         by_path
             .entry(placed.path.clone())
             .or_default()
-            .push((document, patterns, placed));
+            .push((document, stated, placed));
     }
 
     // The parsed source of each row, read only where a section is copied.
@@ -684,6 +697,7 @@ pub fn measure(
         collisions,
         unfilled,
         lacking,
+        left_out,
         unserved,
         untranslatable,
         withheld: Vec::new(),
@@ -695,11 +709,144 @@ pub fn measure(
     })
 }
 
+/// One bound `governs` pattern of a source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Governed {
+    /// The pattern, without the mark of a pattern for the consumers.
+    pattern: String,
+    /// Whether the pattern is for the consumers of the corpus (HW-DR-0210).
+    consumer: bool,
+    /// Whether it matches an entry of this tree other than the per-directory
+    /// file it would have. Always true for a pattern that is not for the
+    /// consumers.
+    matches: bool,
+}
+
+/// One line for each `governs` target of `documents` that declares no edge or
+/// binds nothing, and that the rule file does not state for another target of
+/// the same source (HW-DR-0210).
+fn unstated(
+    surface: &Surface<'_>,
+    declaration: &Declaration,
+    documents: &[headwater_query::Document<'_>],
+    prefix: &str,
+) -> Vec<Unwritten> {
+    let mut out: Vec<Unwritten> = Vec::new();
+    for document in documents {
+        let lost = lost_targets(surface, document.path);
+        if lost.is_empty() {
+            continue;
+        }
+        let bound = patterns(surface, document.path);
+        let unwritten = match bound.is_empty() {
+            true => ", and no target of this source binds, so no file is written for it",
+            false => "",
+        };
+        // The file of a name form, and the prefix its patterns take. A
+        // per-directory file has one path for each target and no prefix.
+        let named = match per_directory(&declaration.output) {
+            true => None,
+            false => Some(
+                filled(&declaration.output, document.path, document.id).map_or_else(
+                    |_| (declaration.output.clone(), String::new()),
+                    |expanded| {
+                        let placed = placed(&expanded, prefix);
+                        (placed.path, placed.prefix)
+                    },
+                ),
+            ),
+        };
+        let prefix = named.as_ref().map_or("", |(_, prefix)| prefix.as_str());
+        let stated: BTreeSet<String> = bound
+            .into_iter()
+            .filter(|governed| {
+                named.is_some() || (governed.matches && !directory_of(&governed.pattern).is_empty())
+            })
+            .map(|governed| stated_as(governed.pattern, governed.consumer, prefix))
+            .collect();
+        for (target, loss) in lost {
+            let read = fill_target(target, surface.graph().named_roots())
+                .and_then(|(filled, consumer)| Ok((normalize(&filled)?, consumer)));
+            if let Ok((pattern, consumer)) = read {
+                if stated.contains(&stated_as(pattern, consumer, prefix)) {
+                    continue;
+                }
+            }
+            let file = match &named {
+                Some((file, _)) => file.clone(),
+                None => directory_path(surface, target),
+            };
+            let (how, remedy) = match loss {
+                Loss::Target if target.trim().starts_with(CONSUMER) => (
+                    ", which binds nothing here",
+                    "`headwater check` says why it binds nothing. Correct the target".to_string(),
+                ),
+                Loss::Target => (
+                    ", which binds nothing here",
+                    format!(
+                        "`headwater check` says why it binds nothing. Correct the target, or open \
+                         it with `{CONSUMER}/` where it is a pattern for the consumers of this \
+                         corpus"
+                    ),
+                ),
+                Loss::List => (
+                    " in a list that binds nothing here",
+                    format!(
+                        "`headwater check` names the member that binds nothing. Correct that \
+                         member. A member for the consumers of this corpus opens with \
+                         `{CONSUMER}/`"
+                    ),
+                ),
+                Loss::Repeated => (
+                    ", which repeats another target of it and adds no edge",
+                    "`headwater check` reports the repeat. Delete one of the two, or write both \
+                     in one list"
+                        .to_string(),
+                ),
+            };
+            let line = Unwritten {
+                at: document.path.to_string(),
+                kind: Kind::AgentRules,
+                reason: format!(
+                    "this source governs `{target}`{how}, so `{file}` does not state \
+                     it{unwritten}. HW-DR-0210 names it here, and {remedy}"
+                ),
+            };
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    }
+    out
+}
+
+/// A pattern as a rule file holds it, before the form translates it. The
+/// prefix is the folder of this root in this repository, so a pattern for the
+/// consumers never takes it (HW-DR-0210).
+fn stated_as(pattern: String, consumer: bool, prefix: &str) -> String {
+    match consumer {
+        true => pattern,
+        false => format!("{prefix}{pattern}"),
+    }
+}
+
+/// The per-directory file that a target which binds nothing would have.
+fn directory_path(surface: &Surface<'_>, target: &str) -> String {
+    let directory = fill_target(target, surface.graph().named_roots())
+        .and_then(|(filled, _)| normalize(&filled))
+        .map(|pattern| directory_of(&pattern))
+        .unwrap_or_default();
+    match directory.as_str() {
+        "" => DIRECTORY_FILE.to_string(),
+        directory => format!("{directory}/{DIRECTORY_FILE}"),
+    }
+}
+
 /// Each document that governs a path, with the patterns it declares.
 fn governing<'a>(
     surface: &Surface<'_>,
     documents: Vec<headwater_query::Document<'a>>,
-) -> Vec<(headwater_query::Document<'a>, Vec<String>)> {
+) -> Vec<(headwater_query::Document<'a>, Vec<Governed>)> {
     documents
         .into_iter()
         .filter_map(|document| {
@@ -716,13 +863,13 @@ fn governing<'a>(
 fn paths_of(
     declaration: &Declaration,
     document: &headwater_query::Document<'_>,
-    patterns: &[String],
+    patterns: &[Governed],
     prefix: &str,
 ) -> Vec<String> {
     if per_directory(&declaration.output) {
         return patterns
             .iter()
-            .map(|pattern| directory_of(pattern))
+            .map(|governed| directory_of(&governed.pattern))
             .filter(|directory| !directory.is_empty())
             .map(|directory| format!("{directory}/{DIRECTORY_FILE}"))
             .collect();
@@ -932,23 +1079,55 @@ pub(crate) fn directory_file<'e>(entries: impl Iterator<Item = &'e str>) -> Stri
 /// before its nucleus. `aggregate` bounds every file together, and the prune
 /// drops entries from the satellite end of the global order. A file with no
 /// entry left is not written. A pattern whose directory is the root is
-/// withheld.
+/// withheld. A pattern for the consumers that matches nothing here is left out,
+/// because its file would make a directory for code that this corpus does not
+/// hold, and the path it would have is pruned (HW-DR-0210).
 fn directories<'a>(
     surface: &Surface<'a>,
     declaration: &Declaration,
-    sources: Vec<(headwater_query::Document<'a>, Vec<String>)>,
+    sources: Vec<(headwater_query::Document<'a>, Vec<Governed>)>,
 ) -> Measured {
     let mut withheld = Vec::new();
+    let mut left_out = Vec::new();
+    let mut stale = BTreeSet::new();
     let mut mapped: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
     let mut pointers = Vec::new();
     for (document, patterns) in sources {
         let mut by_directory: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut top = Vec::new();
-        for pattern in patterns {
+        for Governed {
+            pattern, matches, ..
+        } in patterns
+        {
             let directory = directory_of(&pattern);
-            match directory.is_empty() {
-                true => top.push(format!("`{pattern}`")),
-                false => by_directory.entry(directory).or_default().push(pattern),
+            if !matches {
+                let file = match directory.is_empty() {
+                    true => DIRECTORY_FILE.to_string(),
+                    false => {
+                        let file = format!("{directory}/{DIRECTORY_FILE}");
+                        stale.insert(file.clone());
+                        file
+                    }
+                };
+                left_out.push(Unwritten {
+                    at: document.path.to_string(),
+                    kind: Kind::AgentRules,
+                    reason: format!(
+                        "this source governs `{pattern}` for the consumers of this corpus, and \
+                         no other file here matches it, so `{file}` does not state it. \
+                         HW-DR-0210 makes no directory for code that this corpus does not hold. \
+                         Declare an output with `{NAME}` to give the pattern to a consumer"
+                    ),
+                });
+                continue;
+            }
+            if directory.is_empty() {
+                top.push(format!("`{pattern}`"));
+                continue;
+            }
+            let held = by_directory.entry(directory).or_default();
+            if !held.contains(&pattern) {
+                held.push(pattern);
             }
         }
         if !top.is_empty() {
@@ -1047,10 +1226,11 @@ fn directories<'a>(
         collisions: Vec::new(),
         unfilled: Vec::new(),
         lacking: Vec::new(),
+        left_out,
         unserved: Vec::new(),
         untranslatable: Vec::new(),
         withheld,
-        filtered: Vec::new(),
+        filtered: stale.into_iter().collect(),
         filtered_out: false,
         per_directory: true,
         total,
@@ -1327,6 +1507,7 @@ pub(crate) fn emit(
     plan.unwritten.extend(measured.collisions);
     plan.unwritten.extend(measured.unfilled);
     plan.unwritten.extend(measured.lacking);
+    plan.unwritten.extend(measured.left_out);
     plan.unserved.extend(measured.unserved);
     plan.unwritten.extend(measured.withheld);
     // The plan drops each of these that it writes, once every output is known.
@@ -1348,23 +1529,80 @@ pub(crate) fn emit(
     }
 }
 
+/// The `governs` edges that the document at `path` declares, in declared order.
+fn governs_edges<'s>(
+    surface: &'s Surface<'_>,
+    path: &'s str,
+) -> impl Iterator<Item = &'s headwater_graph::edges::Edge> {
+    surface.graph().edges.iter().filter(move |edge| {
+        edge.declared == GOVERNS
+            && matches!(edge.direction, Direction::AsDeclared)
+            && edge.source.path == path
+    })
+}
+
 /// The `governs` patterns the document at `path` declares, in declared order
-/// and once each. An unbound or withheld target holds no pattern.
-fn patterns(surface: &Surface<'_>, path: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for edge in &surface.graph().edges {
-        if edge.declared != GOVERNS
-            || !matches!(edge.direction, Direction::AsDeclared)
-            || edge.source.path != path
-        {
-            continue;
-        }
+/// and once each. An unbound or withheld target holds no pattern. One pattern
+/// with the mark of the consumers and without it is two here, because a
+/// repository prefix goes on one of them alone.
+fn patterns(surface: &Surface<'_>, path: &str) -> Vec<Governed> {
+    let mut out: Vec<Governed> = Vec::new();
+    for edge in governs_edges(surface, path) {
         if let Target::Anchor { patterns, .. } = &edge.target {
             for member in patterns {
-                if !out.contains(&member.pattern) {
-                    out.push(member.pattern.clone());
+                // A per-directory file is an entry of its own directory, so a
+                // pattern such as `src/**` matches the file that this verb
+                // wrote for it. That file alone is no code here.
+                let own = format!("{}/{DIRECTORY_FILE}", directory_of(&member.pattern));
+                let governed = Governed {
+                    pattern: member.pattern.clone(),
+                    consumer: member.consumer,
+                    matches: !member.consumer || member.matched.iter().any(|path| *path != own),
+                };
+                if !out.contains(&governed) {
+                    out.push(governed);
                 }
             }
+        }
+    }
+    out
+}
+
+/// Why a `governs` target gives the rule files no pattern.
+#[derive(Clone, Copy)]
+enum Loss {
+    /// It is the whole entry, and it binds nothing.
+    Target,
+    /// It is a member of a list that binds nothing. The member itself can
+    /// match, because one dead member unbinds the list.
+    List,
+    /// The entry has the identity of an earlier one, so it declares no edge.
+    Repeated,
+}
+
+/// The `governs` targets of the document at `path` that give no pattern, as
+/// written: each one that binds nothing, and then each one that repeats an
+/// earlier entry. An entry that is a list gives every member, because no
+/// member of it reaches a rule file by that entry.
+fn lost_targets<'s>(surface: &'s Surface<'_>, path: &'s str) -> Vec<(&'s str, Loss)> {
+    let mut out = Vec::new();
+    for edge in governs_edges(surface, path) {
+        if matches!(edge.target, Target::Unbound(_)) {
+            let loss = match edge.raw_targets.len() {
+                1 => Loss::Target,
+                _ => Loss::List,
+            };
+            out.extend(edge.raw_targets.iter().map(|raw| (raw.as_str(), loss)));
+        }
+    }
+    for reported in &surface.graph().problems {
+        match &reported.problem {
+            Problem::RepeatedTriple { relation, raws, .. }
+                if relation == GOVERNS && reported.path == path =>
+            {
+                out.extend(raws.iter().map(|raw| (raw.as_str(), Loss::Repeated)));
+            }
+            _ => {}
         }
     }
     out

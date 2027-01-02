@@ -138,8 +138,13 @@ impl EdgeCheck for Targets<'_> {
     /// document. The message names a document whose `id` is blank by its path,
     /// and two such documents get a finding each (#2910).
     ///
+    /// 13: a target of a `governance` relation that opens with `{consumer}` is
+    /// a pattern for the consumers of the corpus and binds where it matches
+    /// nothing, where it was read as a folder of that name. Each other use of
+    /// `{consumer}` is refused with the rule named (#2988, HW-DR-0210).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 12;
+    const VERSION: u32 = 13;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;
