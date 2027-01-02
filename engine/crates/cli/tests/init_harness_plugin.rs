@@ -1048,7 +1048,11 @@ fn one_plugin_runs_the_build_that_each_of_two_repositories_pins() {
                 assert_eq!(text(&output.stderr), "", "{what}");
                 assert_eq!(marked(&marks), [expected], "{what}");
                 if entry.moment == "version" {
-                    assert_eq!(text(&output.stdout), "", "the pin is met");
+                    // The engine meets the pin, and this plugin does not.
+                    let out = text(&output.stdout);
+                    let named = format!("This plugin is of engine {ENGINE}, and the range");
+                    assert!(out.contains(&named), "{out}");
+                    assert!(!out.contains("Install"), "{out}");
                 }
                 if entry.moment == "read" {
                     assert!(text(&output.stdout).contains("docs/answers/main.md"));
@@ -1930,6 +1934,25 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
     let compared = format!("Headwater: the plugin is of engine {PLUGIN}, and the headwater");
     assert!(say("", &other).starts_with(&compared));
     assert_eq!(say("engine_label: a/b\n", &of_this), "");
+
+    // A declaration that the program cannot open states nothing that it knows.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let declaration = project.0.join(".headwater/taxonomy.yml");
+        let allow = |mode: u32| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&declaration, mode).expect("sets the mode");
+        };
+        pinned(&project.0, pin);
+        allow(0o000);
+        // No mode stops root.
+        if std::fs::read(&declaration).is_err() {
+            let said = said_at_the_start(&plugin.0, &project.0, &other, &home);
+            assert_eq!(said, neutral);
+        }
+        allow(0o644);
+    }
 
     // The engine that `hw_engine` names is not the one of the folder.
     let named = format!("hw_engine() {{ printf '%s' '{home}/other/headwater'; }}\n");

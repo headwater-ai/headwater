@@ -24,8 +24,8 @@
 //! under "The policy file of the adopter".
 
 use crate::harness::{
-    classify, files_for, files_of_any, holds_the_server, without_hook_entries, Config, Found,
-    CONFIGS, CONFIGS_OF_ANY, COPILOT_CONFIGS,
+    classify, enables_the_plugin, files_for, files_of_any, holds_the_server, unreadable,
+    without_hook_entries, Config, Found, CONFIGS, CONFIGS_OF_ANY, COPILOT_CONFIGS,
 };
 use headwater_resolve::package::CONSUMER;
 use headwater_resolve::tool::{name_of, stated};
@@ -525,6 +525,24 @@ impl LeftOut {
         }
     }
 
+    /// [`LeftOut::line`] of a check where the repository enables the plugin. The
+    /// run that removes the copy would also write the set, so no line names it.
+    fn line_beside_the_plugin(&self) -> String {
+        let path = &self.path;
+        let needs = "and a repository that enables the plugin does not need";
+        match &self.fate {
+            Fate::Kept(_) => self.line(true),
+            Fate::Removed => format!("{path} is there, {needs} it: delete it by hand"),
+            Fate::Without(1, _) => {
+                format!("{path} holds the hook entry of the step, {needs} it: delete it by hand")
+            }
+            Fate::Without(count, _) => format!(
+                "{path} holds the {count} hook entries of the step, {needs} them: delete them by \
+                 hand"
+            ),
+        }
+    }
+
     /// The path, where [`LeftOut::carry_out`] writes a file there.
     pub fn written(&self) -> Option<&str> {
         matches!(self.fate, Fate::Without(_, Some(_))).then_some(self.path.as_str())
@@ -708,6 +726,119 @@ pub fn configs_for(tool: Option<Tool>) -> &'static [Config] {
         None | Some(Tool::ClaudeCode) => &CONFIGS,
         Some(Tool::CopilotCli) => &COPILOT_CONFIGS,
         Some(Tool::Codex) => &[],
+    }
+}
+
+/// What a check found in a repository, each path relative to its root.
+pub struct Checked<'a> {
+    /// How many files the selection holds.
+    pub total: usize,
+    /// [`Selection::of`].
+    pub of: &'a str,
+    /// Each path that a run would write, with the words that say why.
+    pub writes: Vec<(&'a str, &'a str)>,
+    /// Each path that a run would refuse, with the reason of a JSON file.
+    pub foreign: &'a [(String, Option<String>)],
+    /// The copies that the selection leaves out.
+    pub left: &'a [LeftOut],
+    /// The scripts of an earlier release.
+    pub retired: &'a crate::harness_retired::Plan,
+}
+
+/// The two streams of a check, one line to an entry. It fails where `errors`
+/// holds a line.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Said {
+    pub lines: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+/// What `--check` says where the repository enables the plugin, or `None` where
+/// it does not and the check says what it says of each other repository (#2987).
+///
+/// A repository that enables the plugin needs no committed file, so a path that
+/// is absent is no finding, and neither is a JSON file that holds nothing of
+/// the step. A copy that is there is judged as in each other repository. No
+/// line advises `headwater init --harness`, which would write the whole set
+/// beside the plugin.
+///
+/// Codex reads no plugin, so a repository that selects it needs its files.
+pub fn beside_the_plugin(root: &Path, tool: Option<Tool>, found: &Checked<'_>) -> Option<Said> {
+    let bytes = |path: &str| crate::harness::read(root, path).ok().flatten();
+    let settings = bytes(Config::Settings.path());
+    if tool == Some(Tool::Codex) || !settings.is_some_and(|held| enables_the_plugin(&held)) {
+        return None;
+    }
+    let is_there = |path: &str| {
+        let Some(held) = bytes(path) else {
+            return false;
+        };
+        let Some(&config) = CONFIGS_OF_ANY.iter().find(|config| config.path() == path) else {
+            return true;
+        };
+        let holds = match config {
+            Config::Mcp => holds_the_server(&held),
+            Config::Settings | Config::Hooks => without_hook_entries(config, &held).is_some(),
+        };
+        holds || unreadable(&held).is_some()
+    };
+    let mut said = Said::default();
+    let mut absent = 0;
+    for (path, state) in &found.writes {
+        if is_there(path) {
+            said.errors.push(format!("{path} {state}"));
+        } else {
+            absent += 1;
+        }
+    }
+    for (path, why) in found.foreign {
+        if is_there(path) {
+            said.errors.push(foreign_line(path, why.as_deref()));
+        } else {
+            absent += 1;
+        }
+    }
+    let scripts = found.retired.removes.iter();
+    said.errors
+        .extend(scripts.map(|path| format!("{path} is a hook script of an earlier release")));
+    said.errors.extend(found.retired.refused.iter().cloned());
+    let Checked { total, of, .. } = found;
+    let left = found.left.iter().map(LeftOut::line_beside_the_plugin);
+    said.lines.extend(left);
+    if absent > 0 {
+        said.lines.push(format!(
+            "{absent} of the {total} files of the harness set{of} are absent or hold no entry of \
+             the step, and this check does not judge them: a repository that enables the plugin \
+             needs none of them"
+        ));
+    } else if said.errors.is_empty() {
+        said.lines.push(holds_the_set(*total, of));
+    }
+    said.lines.push(format!(
+        "the repository enables the plugin `headwater` in {}. This check cannot see an installed \
+         plugin: `headwater init --harness --check --plugin <dir>` checks the folder that you keep",
+        Config::Settings.path()
+    ));
+    if !said.errors.is_empty() {
+        said.errors.push(
+            "a repository uses the committed files or the plugin. To keep the plugin, delete by \
+             hand each committed copy, and each hook entry and server of the step"
+                .to_string(),
+        );
+    }
+    Some(said)
+}
+
+/// The line of a check that found each file right.
+pub fn holds_the_set(total: usize, of: &str) -> String {
+    format!("the {total} files of the harness set{of} hold the bytes of this release")
+}
+
+/// The line of a check for a path that a run would refuse.
+pub fn foreign_line(path: &str, why: Option<&str>) -> String {
+    match why {
+        Some(why) => format!("{path} cannot take the entries of this release, because {why}"),
+        None => format!("{path} differs from this release, and the step did not write it"),
     }
 }
 
