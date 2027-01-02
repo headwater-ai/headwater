@@ -3681,6 +3681,8 @@ fn a_check_of_a_repository_that_enables_no_such_plugin_says_what_it_said() {
         "{\"enabledPlugins\": true}",
         "{\"headwater@acme\": true}",
         "{\"plugins\": {\"headwater@acme\": true}}",
+        "{\"enabledPlugins\": {\"x-headwater@acme\": true}}",
+        "{\"enabledPlugins\": {\"myheadwater@acme\": true}}",
         "{\"x\": {\"enabledPlugins\": {\"headwater@acme\": true}}}",
     ] {
         scratch.write(CLAUDE_HOOKS, text);
