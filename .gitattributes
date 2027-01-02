@@ -146,6 +146,7 @@ engine/crates/lock/fixtures/corpus.lock -merge
 # Vendor snapshots retain upstream bytes, including whitespace that this
 # repository does not own. Their fixture README pins their source revisions.
 docs/taxonomies/diataxis-site/fixtures/sources/** whitespace=-trailing-space,-space-before-tab
+docs/taxonomies/operations/fixtures/sources/** whitespace=-blank-at-eof
 
 # The MCP server file that `headwater init --harness` writes (#1871) stays out of
 # every tree built with `git archive`, which is how `tools/probe/campaign.sh` builds
