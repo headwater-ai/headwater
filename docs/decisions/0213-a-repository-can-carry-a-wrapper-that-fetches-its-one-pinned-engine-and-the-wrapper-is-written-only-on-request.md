@@ -11,10 +11,10 @@ provenance:
 relations:
   constrains:
     - HW-DR-0072
+    - HW-DR-0075
     - HW-DR-0077
     - HW-DR-0187
   traces_to:
-    - HW-DR-0075
     - HW-DR-0189
     - HW-DR-0195
     - HW-DR-0209
@@ -38,7 +38,7 @@ Three facts set the form of the answer.
 
 - The `engine` key of `.headwater/taxonomy.yml` is a range, so two runs on two days can give two releases. No key states one release with a digest for each platform.
 - The release index listed 41 engine releases on 2027-01-02. 24 of them have an archive and a SHA-256 for each of the five platforms that the pin names.
-- No release archive has a signature or an attestation.
+- Headwater signs no engine archive and publishes no build provenance. GitHub makes each release immutable and signs an attestation that joins the tag to the digest of each archive.
 
 ## Decision
 
@@ -46,11 +46,11 @@ Three facts set the form of the answer.
 
 ### The necessity test, and why this script can ship
 
-**The fetch of the first engine meets the necessity test of HW-DR-0072.** No binary is there to do that work. Without the wrapper, the repository loses this property: a fresh clone runs the exact bytes that the repository reviewed.
+**The fetch of the first engine meets the necessity test of HW-DR-0072.** No binary is there to do that work. Without the wrapper, the repository loses this property: on a host with no engine, a fresh clone fetches and runs the exact bytes that the repository reviewed.
 
-The install script does not give that property. The site serves its current text, it selects a release when it runs, and the digest arrives from the same place as the archive. A person who needs only a release that fits uses the install script. Convenience is not the ground of this ruling. The list of HW-DR-0072 gets a second entry and stays closed.
+The install script does not give that property. The site serves its current text. It selects a release when it runs, unless the person names one. It reads each digest on the day of the install, and no digest comes from the repository. A person who needs only a release that fits uses the install script. Convenience is not the ground of this ruling. The list of HW-DR-0072 gets a second entry and stays closed.
 
-**A script body can ship here, because no verb can do the work.** HW-DR-0077 refuses a body on the ground that a verb exists for each task. Four limits bound this one exception.
+**A script body can ship here, because no verb can do the work.** HW-DR-0077 says that a shim is one line that calls a verb. Before the first engine is there, no verb can answer that line. Four limits bound this one exception.
 
 1. The wrapper fetches, compares, places and starts one program, and does nothing else. It reads no document, no taxonomy and no `engine` range.
 2. Its text is the same in every repository for one release. The binary writes the text, and `headwater init --wrapper --check` names a wrapper that somebody edited or that another release wrote.
@@ -74,9 +74,9 @@ x86_64-unknown-linux-musl <64 hex digits>
 
 The values are not in the script. The text of the script would then differ in each repository, and `--check` could not tell an edit from a pin. They are not in `.headwater/taxonomy.yml`. A person writes that file with comments, and a verb must not rewrite it.
 
-**The `engine` range stays the one statement of what the repository accepts, and the pin is one release inside it.** The verb refuses a version that the range does not admit. `--check` fails when a later edit of the range excludes the pin. The wrapper does not compare the two, because the engine compares itself with the range on each run.
+**The `engine` range stays the one statement of what the repository accepts, and the pin is one release inside it.** The verb refuses a version that the range does not admit. `--check` fails when a later edit of the range excludes the pin. It also fails on a pin file that does not have the form above. It cannot find a changed digest, because it has no network and nothing to compare. A person finds that in the review, and a run with a changed digest refuses the published archive. The wrapper does not compare the two, because the engine compares itself with the range on each run.
 
-The plugin still selects the highest build in the folder that the range admits. That is the build of the wrapper, unless the person has a higher one that the range admits. A repository that needs one exact engine everywhere writes an exact range, such as `engine: "=0.23.0"`.
+In a repository that states a range, the plugin still selects the highest build in the folder that the range admits. That is the build of the wrapper, unless the person has a higher one that the range admits. A repository that needs one exact engine everywhere writes an exact range, such as `engine: "=0.23.0"`.
 
 ### Which verb moves them at an upgrade
 
@@ -99,7 +99,7 @@ An upgrade with the wrapper alone is two commands. The first moves the pin, and 
 
 ### A build of a fork
 
-**The wrapper fetches no build of a fork, and no declared address changes that.** The script holds the address `https://github.com/headwater-ai/headwater/releases/download/v<version>/`. No key, no variable and no line of the pin file changes it. In a repository that states `engine_label`, the verb refuses and names `engine_source`, the line of [HW-DR-0189](0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md) that tells a person where the engine comes from. There are four reasons.
+**The wrapper fetches no build of a fork, and no declared address changes that.** The script holds the address `https://github.com/headwater-ai/headwater/releases/download/v<version>/`. No key, no variable and no line of the pin file changes it. In a repository that states `engine_label`, the verb refuses and names `engine_source`, the line of [HW-DR-0189](0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md) that tells a person where the engine comes from. `--check` fails where somebody adds `engine_label` after the wrapper. There are four reasons.
 
 - **A changed pin file can select only a published release of Headwater.** With an address beside the digest, a change of two lines of data could run any program. That program would run on each computer of a developer and on each CI runner. With the fixed address, that change must be in a script that `--check` holds.
 - A fork can use the version number of a release. Its build in `versions/<version>/` would then answer for that release in every other repository of the person.
@@ -108,7 +108,7 @@ An upgrade with the wrapper alone is two commands. The first moves the pin, and 
 
 ### The form on Windows
 
-**Windows gets `headwaterw.cmd` at the root and `.headwater/wrapper/headwaterw.ps1`.** Only `cmd` and PowerShell 5.1 come with Windows.
+**Windows gets `headwaterw.cmd` at the root and `.headwater/wrapper/headwaterw.ps1`.** `cmd` and PowerShell 5.1 are the only shells that come with Windows.
 
 - The form is not a `.ps1` file alone, because the default policy of a Windows client refuses to run one.
 - The form is not one file that is both. Such a file runs its own text as a string, which is a pattern that virus scanners block.
@@ -121,10 +121,10 @@ An upgrade with the wrapper alone is two commands. The first moves the pin, and 
 
 1. It finds the pin from its own location and not from the current directory. It accepts only the form above, with each line one time and in that order. It ignores a carriage return at the end of a line.
 2. It uses the folder of builds of [HW-DR-0209](0209-a-pin-of-the-engine-is-matched-with-the-names-in-one-folder-of-builds-and-is-never-a-path.md), which is `~/.local/share/headwater/engines`. It also obeys the setting that moves the folder, which [#3006](https://github.com/headwater-ai/headwater/issues/3006) adds. It does not search the `PATH`.
-3. When `versions/<version>/` holds a build whose `--version` is exactly the pin, it runs that build with no request. It refuses anything else at that path, names the path and changes nothing there.
+3. When `versions/<version>/` holds a build whose `--version` is exactly the pin, it runs that build with no request. It refuses anything else at that path, names the path, changes nothing there and runs nothing.
 4. Otherwise it downloads over `https` alone, also after a redirect. It compares the archive with the committed digest before it unpacks anything. It then places the build in the way that [#3014](https://github.com/headwater-ai/headwater/issues/3014) settles for the install script. Two first runs at one time leave one whole build.
 5. **With no tool to compute a SHA-256, it runs nothing.** The install script continues there. The wrapper does not, because the digest is the reason that it exists.
-6. Each message goes to standard error. The engine gets the arguments, the standard input and the current directory unchanged, and its exit status is the exit status of the wrapper.
+6. Each message goes to standard error. The engine gets the arguments, the standard input and the current directory unchanged, and its exit status is the exit status of the wrapper. When the wrapper refuses or fails before it starts the engine, its exit status is never 0. The contract of `headwater init` states the value, and the message says which refusal occurred.
 
 ### The line for no engine
 
@@ -135,9 +135,9 @@ The line also does not say that the hooks then work. The hook entries that a rep
 ### What the digest protects, and what it does not
 
 - **To run `./headwaterw` is to trust the repository**, as with `make`, `mvnw` or an npm script. The digest does not protect a person from the repository that carries it.
-- **The digest protects against a change after the pin.** It finds a changed archive, a changed release, a changed index and a changed network path.
-- **The digest does not protect the day of the pin.** The verb takes it from the index, and no release has a signature. A person who reviews the pull request can compare it with the release page.
-- **A build that is already in the folder is trusted by its name and its `--version`.** The digest is the digest of the archive, so the wrapper cannot compare it with the unpacked program. A program that can write in that folder already runs as the person.
+- **The digest protects against a change after the pin.** It finds a changed archive, a changed index and a changed network path. It also finds a changed release, on a host that does not keep a release immutable.
+- **The digest does not protect the day of the pin.** The verb takes it from the index and reads no attestation. A person who reviews the pull request can compare it with the release page, or with the attestation that GitHub signs. The attestation joins the archive to the tag, and it does not say how the archive was built.
+- **A build that is already in the folder is trusted by its name and its `--version`.** The digest is the digest of the archive, so the wrapper cannot compare it with the unpacked program. On such a host, the wrapper does not prove that the program is the reviewed one. A program that can write in that folder already runs as the person.
 - **A pull request from a stranger can change the script, and CI then runs the changed script.** That is true of each script that CI runs.
 - **No text of the pin file reaches `eval`.** None of it becomes a part of a path or an address before the whole file has the strict form.
 
@@ -149,9 +149,10 @@ The line also does not say that the hooks then work. The hook entries that a rep
 ## Consequences
 
 - HW-DR-0072 has two entries on its list. The second entry is opt-in, so an adopter still needs the binary and nothing else.
-- HW-DR-0077 has one exception to "No script body ships". No prerequisite of population 1 changes. A host that runs the wrapper also needs `sha256sum` or `shasum`, and the integration point declares that.
+- HW-DR-0077 has one exception to "No script body ships". No prerequisite of population 1 changes. A host that runs the wrapper also needs `sha256sum` or `shasum`. The build of #3016 declares those two, and each other program that the wrapper runs beyond population 1, as dependencies of the integration point.
 - This record permits the third verb that fetches, after `headwater taxonomy vendor` and `headwater releases`. `headwater init` uses the network under `--wrapper` alone, and not with `--check`.
 - A repository that uses the wrapper commits four files: `headwaterw`, `headwaterw.cmd`, `.headwater/wrapper/headwaterw.ps1` and `.headwater/wrapper/engine.pin`. Their names are a promise from the first release that writes them.
 - The three forms go in one release. With the `sh` form alone, the next release changes the set of files, and `--check` fails for each adopter.
+- The verb can later verify the attestation before it writes the pin. That makes the day of the pin stronger and changes no file of the wrapper.
 - A company that reports each use of `-ExecutionPolicy Bypass` reports the Windows form.
 - The wrapper and the install script differ on a host with no SHA-256 tool. The wrapper stops, and the install script continues and says that it did not check the archive.

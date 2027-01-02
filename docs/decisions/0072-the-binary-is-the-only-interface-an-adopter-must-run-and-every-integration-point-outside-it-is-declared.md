@@ -2,7 +2,7 @@
 id: HW-DR-0072
 status: current
 status_since: 2026-09-17
-summary: "An adopter reaches the whole governed loop through the binary. Two integration points sit outside it and the list is closed against growth. Git plumbing and the opt-in fetch of the first engine meet the necessity test. A network fetch left the list under HW-DR-0075, and a verb writes the change manifest."
+summary: "An adopter reaches the whole governed loop through the binary. Two integration points sit outside it and the list is closed against growth. Git plumbing meets the necessity test, and so does the opt-in fetch of the first engine, which #3016 builds. A network fetch left the list under HW-DR-0075, and a verb writes the change manifest."
 last_verified: 2026-09-24
 title: "72 — The binary is the only interface an adopter must run, and every integration point outside it is declared"
 provenance:
@@ -38,7 +38,7 @@ No document states the boundary. The eleven principles in [the vision and scope]
 **Two integration points sit outside the binary. This list is closed against growth.**
 
 - **Git plumbing.** A merge driver, a merge attribute and a hook are things git runs. Git does not take an executable from a repository without the consent of the clone, so the engine cannot install one. [#892](https://github.com/headwater-ai/headwater/issues/892) rules on what ships inside this edge.
-- **The fetch of the first engine (added 2027-01-02).** A repository can carry `headwaterw`, a script that fetches its one pinned engine and runs it. No binary is there to do that work, and without the script a fresh clone cannot run the exact bytes that the repository reviewed. The point is opt-in, and no adopter needs it. [HW-DR-0213](0213-a-repository-can-carry-a-wrapper-that-fetches-its-one-pinned-engine-and-the-wrapper-is-written-only-on-request.md) rules its form, and [#3016](https://github.com/headwater-ai/headwater/issues/3016) builds it. No release carries it yet.
+- **The fetch of the first engine (added 2027-01-02).** A repository can carry `headwaterw`, a script that fetches its one pinned engine and runs it. No binary is there to do that work, and without the script a fresh clone on a host with no engine cannot fetch the exact bytes that the repository reviewed. The point is opt-in, and no adopter needs it. [HW-DR-0213](0213-a-repository-can-carry-a-wrapper-that-fetches-its-one-pinned-engine-and-the-wrapper-is-written-only-on-request.md) rules its form, and [#3016](https://github.com/headwater-ai/headwater/issues/3016) builds it. No release carries it yet.
 
 **A network fetch left this list.** `headwater taxonomy vendor` took a path and never a location, on the ground that no crate of this engine opened a socket. [HW-DR-0075](0075-the-vendor-verb-may-take-a-location-and-the-fetch-lives-only-in-a-crate-the-checking-loop-never-links.md) rules that the no-socket property serves the checking loop alone, and that a bootstrap verb runs outside that loop. It also rules that the digest in `--expect` already makes a fetch safe whoever performs it. `vendor` now accepts a location, since [#1064](https://github.com/headwater-ai/headwater/pull/1064) landed the fetch for [#959](https://github.com/headwater-ai/headwater/issues/959). The fetch lives in a crate that only the CLI links. So this is a correction of the entry, and not an exception granted to it.
 
