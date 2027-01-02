@@ -2,7 +2,7 @@
 id: HW-OBL-0293
 status: current
 status_since: 2026-12-27
-summary: "Fifty-eight intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
+summary: "Fifty-nine intake items of runs 20261223-0201 and 20270101-1219 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
 last_verified: 2026-12-28
 title: "The run of 2026-12-26 and 2026-12-27 found run tooling, CI and release guide gaps that no outside reader meets"
 waiting_on: build
@@ -82,6 +82,7 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 56. **`tools/site/release-index.py` does not name the cause where a `<p>` has no end tag (#2835).** That is valid HTML. The build stops and reports the heading after it. The page has no such case today.
 57. **Three texts about the site build say that `404.html` gets nothing from `main.html` (#2600).** They are `mkdocs.yml`, `.github/workflows/ci.yml` and HW-DR-0038. `mkdocs/overrides/404.html` extends `main.html`. `mkdocs.yml` and `mkdocs/overrides/main.html` also state a count of pages that is out of date.
 58. **`engine/README.md` says that a test calls all six tools of `headwater mcp` (#2063).** The maintainer of #2063 counted eight tools that read.
+59. **`tools/run/relevance-grade.sh score` can score nothing on today's tree (#2984).** This item comes from run `20270101-1219`, and it was checked at `94487601f`. The graded half needs the digest of each historical tree. The engine refuses the lock of each one, because the lock has an earlier rule set. The adjudicator of #2984 ran it, and no tree was found for any of the 361 prompts. The probe half needs a tuning probe that declares `examines`. Of the 22 tuning probes of `.headwater/probe.yml`, 0 declare it. An engine as old as each tree would give the first half a result. A graded sample on a current tree would too.
 
 ## Discharge
 
