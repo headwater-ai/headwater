@@ -40,8 +40,8 @@ use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::Shape;
 use headwater_generate::{
-    check, plan, write, write_settled, Identity, Kind, Output, Plan, Projections, Report, Runs,
-    Verdict, PASSES,
+    check, plan, write, write_settled, Identity, Kind, Output, Pathless, Plan, Projections, Report,
+    Runs, Verdict, PASSES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -381,6 +381,56 @@ fn a_source_with_no_path_of_its_own_fails_the_run_and_the_chain_still_settles() 
     let remedy = report.remedy().expect("the run fails with a sentence");
     assert!(
         remedy.contains("`docs/a/technical.md`, `docs/b/technical.md`")
+            && !remedy.contains("Run `headwater generate`"),
+        "{remedy}"
+    );
+    let left = chain_drifted(&root);
+    assert!(
+        left.is_empty(),
+        "the passes stopped at the first, and left the chain behind: {left:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A declaration that gives no source a path fails the run on the same terms:
+/// it stops no pass and it is not a refusal before the first write (#2500).
+#[test]
+fn a_declaration_that_gives_no_source_a_path_fails_the_run_and_the_chain_still_settles() {
+    let root = scratch("pathless");
+    settle_chain(&root);
+    add_a_decision(&root);
+    let pathless = || {
+        Ok::<_, Infallible>(Plan {
+            pathless: vec![
+                Pathless {
+                    index: 2,
+                    output: ".claude/rules/all.md".to_string(),
+                },
+                Pathless {
+                    index: 5,
+                    output: "{dir}/CLAUDE.md".to_string(),
+                },
+            ],
+            ..chain(&root)
+        })
+    };
+    let report = match write_settled(&root, pathless) {
+        Ok(report) => report,
+        Err(never) => match never {},
+    };
+    assert!(
+        report.has_errors(),
+        "a declaration wrote nothing, and the run passed"
+    );
+    assert_eq!(report.unsettled, None, "{:?}", report.wrote);
+    assert!(
+        !report.withheld,
+        "it is not a refusal before the first write"
+    );
+    let remedy = report.remedy().expect("the run fails with a sentence");
+    assert!(
+        remedy
+            .contains("`projections.2` (.claude/rules/all.md), `projections.5` ({dir}/CLAUDE.md)")
             && !remedy.contains("Run `headwater generate`"),
         "{remedy}"
     );

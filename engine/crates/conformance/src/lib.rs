@@ -1220,7 +1220,9 @@ pub fn corpus_classified(census: &Census) -> Verdict {
 
 /// Every declared projection is what this corpus and this lock produce.
 ///
-/// The comparison is `generate --check`, called rather than repeated.
+/// The comparison is `generate --check`, called rather than repeated. An
+/// `agent_rules` declaration or a source that gets no rule file has no drifted
+/// path, so the gap names each of them in a part of its own.
 pub fn projections_current(root: &Path, plan: &headwater_generate::Plan) -> Verdict {
     let report = headwater_generate::check(root, plan);
     if !report.has_errors() {
@@ -1240,15 +1242,37 @@ pub fn projections_current(root: &Path, plan: &headwater_generate::Plan) -> Verd
             drifted.push(refused.path.as_str());
         }
     }
-    Verdict::Gap(format!(
-        "{} projection{} not what this corpus and this lock produce: {}",
-        drifted.len(),
-        match drifted.len() {
-            1 => " is",
-            _ => "s are",
-        },
-        drifted.join(", ")
-    ))
+    let mut parts: Vec<String> = Vec::new();
+    if !drifted.is_empty() {
+        parts.push(format!(
+            "{} projection{} not what this corpus and this lock produce: {}",
+            drifted.len(),
+            match drifted.len() {
+                1 => " is",
+                _ => "s are",
+            },
+            drifted.join(", ")
+        ));
+    }
+    if !report.pathless.is_empty() {
+        let named: Vec<String> = report.pathless.iter().map(|one| one.named()).collect();
+        parts.push(format!(
+            "no rule file is written for {}, because its output does not give each document a \
+             file of its own",
+            named.join(", ")
+        ));
+    }
+    if !report.unserved.is_empty() {
+        parts.push(format!(
+            "no `agent_rules` output gives a rule path of its own to {}",
+            report.unserved.join(", ")
+        ));
+    }
+    // A failure that names no path of its own, such as a producer difference.
+    if parts.is_empty() {
+        parts.extend(report.remedy());
+    }
+    Verdict::Gap(parts.join("; "))
 }
 
 fn text_of<'a>(map: &'a Mapping, key: &str) -> Option<&'a str> {
