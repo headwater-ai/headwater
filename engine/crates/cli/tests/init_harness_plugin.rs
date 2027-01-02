@@ -23,6 +23,9 @@ use hooked::*;
 
 const ENGINE: &str = headwater_resolve::release::ENGINE;
 const MANIFEST: &str = ".claude-plugin/plugin.json";
+const COPILOT_MANIFEST: &str = ".plugin/plugin.json";
+const AGENT: &str = "agents/headwater-maintainer.md";
+const CLAUDE_AGENT: &str = "claude-code/headwater-maintainer.md";
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -902,7 +905,10 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
     let plugin = a_plugin("plugin-folder");
     let paths = paths_of(&plugin.0);
     assert_eq!(paths, the_paths_of_the_contract());
-    assert_eq!(paths.len(), 9);
+    assert_eq!(paths.len(), 11);
+    let selected = an_adopter("plugin-folder-selected");
+    let select = ["init", "--harness", "--for", "copilot-cli"];
+    succeeded(&headwater(&selected.0, &select), "the selection");
     for (path, bytes) in tree(&plugin.0) {
         let held = text(&bytes);
         assert!(!path.ends_with(".sh"), "{path}");
@@ -913,8 +919,15 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
             assert_eq!(headwater_cli::harness::foreign(&held), vec![], "{path}");
             continue;
         }
-        // The committed copy of this repository, which `init --harness` wrote.
-        let committed = repository().join(".claude").join(&path);
+        // The copy that `init --harness` wrote: into this repository, and the
+        // agent of the Copilot CLI into one that selects that tool.
+        let committed = match path.as_str() {
+            AGENT => selected
+                .0
+                .join(".github/agents/headwater-maintainer.agent.md"),
+            CLAUDE_AGENT => repository().join(".claude/agents/headwater-maintainer.md"),
+            skill => repository().join(".claude").join(skill),
+        };
         assert_eq!(std::fs::read(committed).expect("reads"), bytes, "{path}");
     }
     let field = |file: &str, steps: &[&str]| {
@@ -922,8 +935,23 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
         let steps: Vec<String> = steps.iter().map(ToString::to_string).collect();
         headwater_yaml::json::field(&held, &steps)
     };
-    assert_eq!(field(MANIFEST, &["name"]).as_deref(), Some("headwater"));
-    assert_eq!(field(MANIFEST, &["version"]).as_deref(), Some(ENGINE));
+    for manifest in [MANIFEST, COPILOT_MANIFEST] {
+        assert_eq!(field(manifest, &["name"]).as_deref(), Some("headwater"));
+        assert_eq!(field(manifest, &["version"]).as_deref(), Some(ENGINE));
+    }
+    // A reader of either manifest meets one plugin. Only one of them records
+    // the folder, so the two cannot disagree about it.
+    let of_one = keys(&plugin.0, MANIFEST);
+    let mut of_two = keys(&plugin.0, COPILOT_MANIFEST);
+    for member in ["description", "repository", "license"] {
+        let one = field(MANIFEST, &[member]);
+        assert!(one.is_some(), "{member}");
+        assert_eq!(one, field(COPILOT_MANIFEST, &[member]), "{member}");
+    }
+    let author = ["author", "name"];
+    assert_eq!(field(MANIFEST, &author), field(COPILOT_MANIFEST, &author));
+    of_two.extend(["agents", "metadata"].map(str::to_string));
+    assert_eq!(of_one, of_two);
     let server = |member: &[&str]| {
         field(
             ".mcp.json",
@@ -943,6 +971,98 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
         server(&["env", "HEADWATER_PLUGIN"]).as_deref(),
         Some(ENGINE)
     );
+}
+
+/// The keys of a mapping, all of them: a list of known keys cannot show one
+/// that no tool knows.
+fn keys_in(text: &str) -> BTreeSet<String> {
+    let loaded = headwater_yaml::load(text).unwrap_or_else(|errors| panic!("{errors:?}\n{text}"));
+    let map = loaded.value.as_map().expect("a mapping").iter();
+    map.map(|entry| entry.key.value.clone()).collect()
+}
+
+/// The keys of a JSON file of the folder.
+fn keys(plugin: &Path, file: &str) -> BTreeSet<String> {
+    keys_in(&std::fs::read_to_string(plugin.join(file)).expect("reads"))
+}
+
+/// The agent files that a tool reads from the folder: the first manifest of
+/// `manifests` that exists decides. Its `agents` member names the files, and
+/// without that member the tool reads each `.md` file of `agents/`.
+fn agents_read(plugin: &Path, manifests: &[&str]) -> BTreeSet<String> {
+    let manifest = manifests.iter().find(|path| plugin.join(path).exists());
+    let held = std::fs::read_to_string(plugin.join(manifest.expect("a manifest"))).expect("reads");
+    let steps = |last: &[String]| [&["agents".to_string()], last].concat();
+    match headwater_yaml::json::count(&held, &steps(&[])) {
+        Some(count) => (0..count)
+            .map(|at| {
+                let path = headwater_yaml::json::field(&held, &steps(&[at.to_string()]));
+                let path = path.expect("a path");
+                // Claude Code refuses a path of a plugin with no `./`.
+                path.strip_prefix("./").expect("a `./`").to_string()
+            })
+            .collect(),
+        None => {
+            assert!(!keys_in(&held).contains("agents"), "a list, or no member");
+            let all = paths_of(plugin).into_iter();
+            all.filter(|path| path.starts_with("agents/") && path.ends_with(".md"))
+                .collect()
+        }
+    }
+}
+
+/// The decisive case of #3007. Claude Code applies `effort` from the agent of a
+/// plugin, and the Copilot CLI warns about it at each start. So each tool finds
+/// its own manifest, and through it a copy with only the members it knows.
+///
+/// The orders are those of the two references: Claude Code reads one path, and
+/// the Copilot CLI takes the first of four.
+#[test]
+fn each_tool_reads_one_agent_file_of_the_plugin_with_only_the_members_it_knows() {
+    let plugin = a_plugin("plugin-agents");
+    let copilot = agents_read(
+        &plugin.0,
+        &[
+            COPILOT_MANIFEST,
+            "plugin.json",
+            ".github/plugin/plugin.json",
+            MANIFEST,
+        ],
+    );
+    let claude = agents_read(&plugin.0, &[MANIFEST]);
+    let front = |path: &str| {
+        let held = std::fs::read_to_string(plugin.0.join(path))
+            .unwrap_or_else(|error| panic!("{path}: {error}"));
+        let front = held
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .expect("front matter");
+        format!("{}\n", front.0)
+    };
+    let known = ["name", "description", "tools"].map(str::to_string);
+
+    assert_eq!(copilot.len(), 1, "{copilot:?}");
+    for path in &copilot {
+        let front = front(path);
+        assert_eq!(keys_in(&front), BTreeSet::from(known.clone()), "{path}");
+        assert!(!front.contains("effort"), "{path}: {front}");
+    }
+    assert_eq!(claude.len(), 1, "{claude:?}");
+    for path in &claude {
+        let front = front(path);
+        let mut of_claude = BTreeSet::from(known.clone());
+        of_claude.insert("effort".to_string());
+        assert_eq!(keys_in(&front), of_claude, "{path}");
+        assert!(front.contains("\neffort: medium\n"), "{path}: {front}");
+    }
+
+    // Each Markdown file that is no skill is an agent that one tool reads.
+    let agents = paths_of(&plugin.0).into_iter();
+    let agents: BTreeSet<String> = agents
+        .filter(|path| path.ends_with(".md") && !path.ends_with("/SKILL.md"))
+        .collect();
+    assert_eq!(agents, copilot.union(&claude).cloned().collect());
+    assert!(copilot.is_disjoint(&claude), "{copilot:?} {claude:?}");
 }
 
 /// Start `headwater mcp` in `at`, send three requests, and close the input.
@@ -2503,6 +2623,90 @@ fn a_folder_of_another_engine_is_named_once_and_then_written_over() {
             !plugin.0.join("commands").exists(),
             "an empty directory goes"
         );
+    }
+}
+
+/// The folder that engine 0.23.0 wrote, with `version` in it: one manifest with
+/// no `agents` member, and one agent with its `effort` line (#3007).
+fn a_plugin_of_0_23_0(label: &str, version: &str) -> Scratch {
+    let scratch = Scratch::new(label);
+    let mut files = headwater_cli::harness_plugin::files(version);
+    files.retain(|file| ![MANIFEST, COPILOT_MANIFEST, CLAUDE_AGENT].contains(&file.path.as_str()));
+    let agent = files.iter_mut().find(|file| file.path == AGENT);
+    let committed = repository().join(".claude/agents/headwater-maintainer.md");
+    agent.expect("the agent").bytes = std::fs::read_to_string(committed).expect("reads");
+    let mut files = headwater_cli::harness_plugin::recorded(version, files);
+
+    // The manifest of that engine has no `agents`, and its digest is over the
+    // text with the digest blank.
+    let manifest = &mut files.last_mut().expect("the manifest").bytes;
+    let line = |digest: &str| format!("\"digest\": \"{digest}\"");
+    let steps = ["metadata", "headwater", "digest"].map(str::to_string);
+    let digest = headwater_yaml::json::field(manifest, &steps).expect("a digest");
+    let blank = manifest.replacen(&line(&digest), &line(""), 1);
+    let (before, after) = blank.split_once("  \"agents\": [").expect("the member");
+    let (_, after) = after.split_once("],\n").expect("the end of the member");
+    let blank = format!("{before}{after}");
+    let digest = headwater_hash::digest(blank.as_bytes());
+    *manifest = blank.replacen(&line(""), &line(&digest), 1);
+
+    for file in &files {
+        put(&scratch.0, &file.path, &file.bytes);
+    }
+    assert_eq!(paths_of(&scratch.0).len(), 9);
+    assert!(!keys(&scratch.0, MANIFEST).contains("agents"));
+    scratch
+}
+
+#[test]
+fn a_folder_of_0_23_0_is_named_and_gets_the_second_manifest_and_agent_with_no_refusal() {
+    let fresh = a_plugin("plugin-two-fresh");
+    for (at, version) in ["0.23.0", "0.0.9", ENGINE].into_iter().enumerate() {
+        let plugin = a_plugin_of_0_23_0(&format!("plugin-two-{at}"), version);
+        let before = tree(&plugin.0);
+        let said = refused(&step(&plugin.0, true));
+        let names = match version == ENGINE {
+            true => format!("is the plugin that another build of engine {ENGINE} wrote"),
+            false => format!("is the plugin of engine {version}, and this engine is {ENGINE}"),
+        };
+        assert!(said.contains(&names), "{said}");
+        assert_eq!(tree(&plugin.0), before, "a check writes nothing");
+
+        succeeded(&step(&plugin.0, false), "the step over that folder");
+        succeeded(&step(&plugin.0, true), "--check after the step");
+        assert_eq!(tree(&plugin.0), tree(&fresh.0));
+    }
+
+    // Somebody edited the agent of that folder, so the step replaces nothing.
+    let edited = a_plugin_of_0_23_0("plugin-two-edited", "0.23.0");
+    let bytes = std::fs::read_to_string(edited.0.join(AGENT)).expect("reads");
+    put(&edited.0, AGENT, &bytes.replacen("medium", "high", 1));
+    let before = tree(&edited.0);
+    assert!(refused(&step(&edited.0, false)).contains(AGENT));
+    assert_eq!(tree(&edited.0), before);
+}
+
+/// The two files of #3007 are files of the set: an edit to one stops the step,
+/// and the step writes again one that is gone.
+#[test]
+fn an_edit_to_the_second_manifest_or_the_second_agent_stops_the_step() {
+    for (at, path) in [COPILOT_MANIFEST, CLAUDE_AGENT].into_iter().enumerate() {
+        let plugin = a_plugin(&format!("plugin-two-files-{at}"));
+        let whole = tree(&plugin.0);
+        let file = plugin.0.join(path);
+        let bytes = std::fs::read_to_string(&file).expect("reads");
+        std::fs::write(&file, bytes.replacen(": ", ":  ", 1)).expect("writes");
+        let before = tree(&plugin.0);
+        for check in [true, false] {
+            let said = refused(&step(&plugin.0, check));
+            assert!(said.contains(path), "{said}");
+        }
+        assert_eq!(tree(&plugin.0), before, "{path}");
+
+        std::fs::remove_file(&file).expect("removes");
+        assert!(refused(&step(&plugin.0, true)).contains(path));
+        succeeded(&step(&plugin.0, false), "the step writes it again");
+        assert_eq!(tree(&plugin.0), whole, "{path}");
     }
 }
 
