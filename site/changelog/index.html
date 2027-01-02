@@ -148,6 +148,44 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>v0.23.0</h2>
+
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.23.0">A minor release</a>, written on 2027-01-02, lets one agent plugin serve repositories that ask for different versions of Headwater, and lets a shared taxonomy carry rules for code that only its consumers hold. It also corrects three messages and suggestions that sent people the wrong way. <code>headwater/standard</code> stays at 6.0.0.</p>
+
+  <p><strong>To upgrade</strong>, do these steps:</p>
+
+  <ol>
+    <li>Change the <code>engine</code> line of <code>.headwater/<wbr>taxonomy.yml</code> to <code>engine: "&gt;=0.23 &lt;0.24"</code>, or to another range that admits 0.23. <code>check --strict</code> fails outside that range.</li>
+    <li>If you use the agent plugin, write it again with <code>headwater init --harness --plugin &lt;dir&gt;</code>, commit it to your marketplace, and update the plugin in each tool. If you edited the <code>.mcp.json</code> of the plugin by hand, restore or delete that file first, because the step does not write over an edited file.</li>
+    <li>On Windows, put the directory of <code>sh.exe</code> from Git for Windows on the <code>PATH</code> of your agent tool. The MCP server of the plugin now starts through <code>sh</code>.</li>
+    <li>If a <code>governs</code> pattern matches the document that declares it, such as <code>docs/runbooks/**</code> in a document of that folder, a stamp from an earlier release stays suspect until you stamp the edge again. Read what the entry reaches, run <code>headwater change &lt;base&gt; &lt;dir&gt; --verified-edge &lt;document&gt; &lt;target&gt;</code>, and then run <code>headwater check --fix --change &lt;dir&gt;/manifest</code>. Every other stamp stays valid.</li>
+  </ol>
+
+  <h3>One plugin for repositories that ask for different versions</h3>
+
+  <ul>
+    <li><strong>The agent plugin runs the engine that each repository asks for.</strong> Keep more than one build of Headwater on one computer, in <code>~/.local/share/<wbr>headwater/engines</code>. The hooks and the MCP server of the plugin take the one that the <code>engine</code> or <code>engine_label</code> line of the repository names. When no build there fits, they use the <code>headwater</code> on the <code>PATH</code>, as before.</li>
+    <li><strong>The plugin says when something does not fit.</strong> At the start of a session, one line says when the engine that runs is not the one that the repository asks for, and where to get the right one. The plugin also compares its own version with the repository, and it names the command that updates it in Claude Code or in the Copilot CLI.</li>
+    <li><strong><code>headwater init --harness --check</code> knows about the plugin.</strong> It no longer calls the harness files absent in a repository whose <code>.claude/settings.json</code> enables the <code>headwater</code> plugin. It exits 0 when each committed copy is right or when there is none. A repository that selects <code>codex</code> still needs its committed files.</li>
+  </ul>
+
+  <h3>A shared taxonomy and its consumers</h3>
+
+  <ul>
+    <li><strong>A hub can state patterns for code that only its consumers hold.</strong> Open a <code>governs</code> target with <code>{consumer}/</code>, for example <code>"{consumer}/**/src/test/**"</code>. <code>headwater check --strict</code> no longer fails when the hub has no such file, and <code>headwater generate</code> writes the pattern without the mark into the Copilot and Claude Code rule files. A pattern without the mark that matches nothing is still an error. An earlier engine reports the mark as an error, so raise the engine of the hub first. Write two patterns in place of one with braces, such as <code>*.{ts,tsx}</code>, because <a href="https://github.com/headwater-ai/headwater/issues/2998">a brace is not checked yet</a>.</li>
+    <li><strong>An <code>agent_rules</code> projection takes a <code>filter</code>.</strong> For example, <code>filter: {include: {status: [current]}}</code> writes a rule file only for a document that is <code>current</code>. The next <code>headwater generate</code> removes the rule file of a document that the filter withholds. <code>headwater taxonomy resolve</code> refuses a <code>filter</code> and a <code>profile</code> together on one <code>agent_rules</code>.</li>
+    <li><strong><code>headwater generate</code> names each <code>governs</code> target that it leaves out of a rule file.</strong> It was silent before.</li>
+  </ul>
+
+  <h3>Corrected</h3>
+
+  <ul>
+    <li><strong>A document that governs its own folder is no longer suspect in every run.</strong> The stamp that <code>--fix</code> wrote changed the file that the digest covered. The digest now leaves out the document that declares the edge. An edit to another matched file still makes the edge suspect.</li>
+    <li><strong><code>headwater route</code> no longer offers a document only because it shares a word such as <code>on</code>, <code>where</code> or <code>is</code> with the task.</strong> A short term such as <code>api</code> still reaches its document. This applies to each document under an English language tag, which <code>headwater/standard</code> sets by default.</li>
+    <li><strong>The message for a file with no front matter names only the facets that you must write.</strong> It no longer names a facet whose value the folder or the corpus root gives, which the next check told you to remove.</li>
+    <li><strong><code>headwater check --fix</code> quotes a pattern that opens with <code>*</code> or <code>{</code> when it stamps the relation.</strong> Before, it refused to stamp such a target.</li>
+  </ul>
+
   <h2>v0.22.0</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.22.0">A minor release</a>, written on 2027-01-01, corrects errors in many commands and makes several messages say what to do next. Some settings that were accepted in silence are now refused. <code>headwater/standard</code> stays at 6.0.0.</p>
