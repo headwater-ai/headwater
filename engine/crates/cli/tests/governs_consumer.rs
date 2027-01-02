@@ -410,9 +410,8 @@ fn generate_names_each_target_that_a_rule_file_leaves_out() {
                     "**/src/main/**" => ", which binds nothing here",
                     _ => " in a list that binds nothing here",
                 };
-                let line = format!(
-                    "governs `{target}`{how}, so `{file}` does not state it. HW-DR-0210"
-                );
+                let line =
+                    format!("governs `{target}`{how}, so `{file}` does not state it. HW-DR-0210");
                 assert_eq!(said.matches(&line).count(), 1, "{line}\n{said}");
             }
         }
@@ -428,7 +427,12 @@ fn generate_names_each_target_that_a_rule_file_leaves_out() {
 fn generate_names_no_target_that_the_rule_file_states() {
     let relations = format!(
         "{}    - [\"tools/./run.py\", \"nope.py\"]\n    - [\"{{consumer}}/**/*.go\", \"typo/**\"]\n",
-        governs(&["tools/run.py", "{consumer}/**/*.go", "{consumer}/**"])
+        governs(&[
+            "tools/run.py",
+            "{consumer}/tools/run.py",
+            "{consumer}/**/*.go",
+            "{consumer}/**",
+        ])
     );
     let lines = |said: &str| -> Vec<String> {
         said.split("this source governs `")
@@ -449,7 +453,7 @@ fn generate_names_no_target_that_the_rule_file_states() {
     assert_eq!(lines(&said), [left, left].concat(), "{said}");
     // The one target that has the mark and binds nothing is not told to add it.
     assert!(
-        said.contains("says why it binds nothing. Correct the target."),
+        said.contains("says why it binds nothing. Correct the target agent_rules "),
         "{said}"
     );
 

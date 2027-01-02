@@ -396,7 +396,13 @@ pub enum Problem {
     NoTarget { relation: String },
     /// The same triple twice in one document. The second adds no edge, and Q4
     /// makes it an error rather than a duplicate to drop quietly.
-    RepeatedTriple { relation: String, target: String },
+    RepeatedTriple {
+        relation: String,
+        target: String,
+        /// The members of the second entry as written. They can differ from
+        /// the first in the mark of a pattern for the consumers (HW-DR-0210).
+        raws: Vec<String>,
+    },
     /// The declaring document has no identifier, so no edge of it has a source.
     SourceHasNoIdentifier,
 }
@@ -417,7 +423,7 @@ impl std::fmt::Display for Problem {
             Problem::NoTarget { relation } => {
                 write!(f, "an entry of `{relation}` declares no `to`, so it names no target")
             }
-            Problem::RepeatedTriple { relation, target } => write!(
+            Problem::RepeatedTriple { relation, target, .. } => write!(
                 f,
                 "`{relation}` names {target} twice, and the second declares no second edge"
             ),
@@ -911,6 +917,7 @@ fn read_relation_entry(
                 problem: Problem::RepeatedTriple {
                     relation: key.0,
                     target: key.1,
+                    raws: edge.raw_targets,
                 },
             });
             continue;

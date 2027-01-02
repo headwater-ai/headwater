@@ -75,7 +75,7 @@ On 2027-01-01, with `**/src/test/**` and `**/*Test.java` added to HW-DR-0191, a 
 ### The reports
 
 - `headwater check` names each marked pattern that matched nothing here, in the anchors of its graph report. It is not a finding.
-- `headwater generate` names each `governs` target that a rule file leaves out, with the rule file. That is a target that binds nothing, and the `AGENTS.md` case above. The exit status does not change. A page that the filter withholds gives no such line.
+- `headwater generate` names each `governs` target that a rule file leaves out, with the rule file. That is a target that binds nothing, each member of a list that binds nothing, a target that repeats an earlier one, and the `AGENTS.md` case above. A target gets no such line where the file states the same pattern for another target of the page. The exit status does not change. A page that the filter withholds gives no such line.
 - `headwater new` accepts the target ([HW-DR-0104](0104-an-agent-writes-governs-traces-to-and-cited-in-through-the-verb-and-the-review-of-its-pull-request-is-the-acceptance.md)) and says that it matches nothing here. `headwater explain` says that the pattern is for the consumers.
 
 ### Alternatives refused
@@ -92,5 +92,5 @@ On 2027-01-01, with `**/src/test/**` and `**/*Test.java` added to HW-DR-0191, a 
 - An earlier engine reads `{consumer}` as the name of a folder and reports an error. So a hub that uses the mark needs the engine that first reads it.
 - No rule can say that a marked pattern is misspelled. The note of `headwater check` is the one place that shows it to an author.
 - `{consumer}/<path>` where `<path>` is the page itself is still `relation.target.is_source`, because the identity has no mark.
-- In a subfolder root, a marked and an unmarked spelling of one pattern are two different patterns for a harness. They are still one identity, so the second edge is the repeated triple, and its pattern is not in the rule file.
+- In a subfolder root, a marked and an unmarked spelling of one pattern are two different patterns for a harness. They are still one identity, so the second edge is the repeated triple, and its pattern is not in the rule file. `headwater generate` names that pattern. One list can hold both spellings.
 - A `graph_export` writes the pattern without the mark, so a reader of the export cannot tell the two apart. Reopen this when a reader needs it.
