@@ -384,7 +384,18 @@ fn an_adopter_scaffolds_a_runbook_and_a_playbook_from_namespace_leaves_alone() {
             &PLAYBOOK_SECTIONS[..],
         ),
     ] {
-        passes(&consumer, &["new", kind, "--title", title]);
+        let made = passes(&consumer, &["new", kind, "--title", title]);
+        assert!(
+            made.out.contains("future_intent"),
+            "{kind} does not bind the declarative voice\n{}",
+            made.out
+        );
+        let explained = passes(&consumer, &["explain", path]);
+        assert!(
+            explained.out.contains("\n  purpose operation, "),
+            "{}",
+            explained.out
+        );
         let at = consumer.join(path);
         let text = read(&at);
         assert!(text.contains(&format!("id: {id}\n")), "{text}");
@@ -496,6 +507,30 @@ fn the_overlay_of_the_doctrine_reports_a_component_and_a_host_that_nothing_descr
     );
     let left = ["components/search/main.tf", "hosts/web-1.yml"];
     assert_eq!(ungoverned(&consumer), left);
+
+    // The same gap as a change meets it, under the control of the base.
+    write(
+        &consumer.join("change"),
+        "headwater change 1\nadded\tcomponents/search/main.tf\nadded\thosts/db-1.yml\nadded\thosts/web-1.yml\n",
+    );
+    let manifest = consumer.join("change");
+    let report = passes(
+        &consumer,
+        &[
+            "check",
+            "--format",
+            "json",
+            "--change",
+            manifest.to_str().expect("the path is UTF-8"),
+        ],
+    );
+    let mut added: Vec<String> = findings(&report.out)
+        .into_iter()
+        .filter(|one| one.rule == "relation.scope.ungoverned")
+        .map(|one| one.path)
+        .collect();
+    added.sort();
+    assert_eq!(added, left);
 
     passes(
         &consumer,
