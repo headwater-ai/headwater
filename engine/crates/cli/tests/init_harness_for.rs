@@ -3680,6 +3680,7 @@ fn a_check_of_a_repository_that_enables_no_such_plugin_says_what_it_said() {
         "{\"enabledPlugins\": [\"headwater@acme\"]}",
         "{\"enabledPlugins\": true}",
         "{\"headwater@acme\": true}",
+        "{\"plugins\": {\"headwater@acme\": true}}",
         "{\"x\": {\"enabledPlugins\": {\"headwater@acme\": true}}}",
     ] {
         scratch.write(CLAUDE_HOOKS, text);
@@ -3831,12 +3832,20 @@ fn a_check_beside_the_plugin_judges_each_copy_that_is_there() {
     );
     std::fs::remove_file(scratch.0.join(SCRIPT)).expect("removes");
 
-    // A JSON file with nothing of the step is no copy.
+    // A JSON file with nothing of the step is no copy, also where the step
+    // could not add to it.
     scratch.write(MCP, "{\"mcpServers\": {\"theirs\": {}}}");
     enabled(&scratch, "\"headwater@acme\": true");
     std::fs::remove_file(scratch.0.join(SWEEP)).expect("removes");
     let checked = scratch.check();
     succeeded(&checked, "two files of the adopter");
+    assert_eq!(streams(&checked), (not_judged(11, 11, ""), String::new()));
+    scratch.write(
+        CLAUDE_HOOKS,
+        format!("{{{enables}, \"hooks\": [\"theirs\"]}}"),
+    );
+    let checked = scratch.check();
+    succeeded(&checked, "a `hooks` member of another form");
     assert_eq!(streams(&checked), (not_judged(11, 11, ""), String::new()));
 }
 
@@ -3869,4 +3878,22 @@ fn a_check_beside_the_plugin_names_a_left_out_copy_and_advises_no_write() {
         "{stdout}"
     );
     assert!(!stdout.contains("`headwater init --harness`"), "{stdout}");
+
+    // One entry, and a copy that somebody edited, which the step keeps.
+    let one = commands(&settings).swap_remove(0);
+    let group = format!("{{\"hooks\": [{{\"type\": \"command\", \"command\": {one}}}]}}");
+    scratch.write(
+        CLAUDE_HOOKS,
+        format!("{enables} \"hooks\": {{\"SessionStart\": [{group}]}}}}"),
+    );
+    scratch.write(CLAUDE_AGENT, "# Ours\n");
+    let checked = scratch.check();
+    succeeded(&checked, "an edited left-out copy");
+    let (stdout, _) = streams(&checked);
+    for line in [
+        format!("{CLAUDE_HOOKS} holds the hook entry of the step, {by_hand}\n"),
+        format!("kept {CLAUDE_AGENT}, which the selection leaves out: "),
+    ] {
+        assert!(stdout.contains(&line), "{line}{stdout}");
+    }
 }
