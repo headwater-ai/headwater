@@ -45,7 +45,7 @@ Two measurements set the form of the server. Claude Code 2.1.358 and the Copilot
 ## Consequences
 
 - One plugin with no edit serves repositories that pin different builds.
-- A repository that pins nothing gets the engine and the lines that it got before.
+- A repository that pins nothing gets the engine and the lines that it got before. (Note of 2027-01-02: [#2987](https://github.com/headwater-ai/headwater/issues/2987) changed the line for two versions. It now ends with the command that updates the plugin. The engine is the same.)
 - On Windows, the MCP server now needs `sh` on the `PATH` of the agent tool.
 - Each hook entry of the plugin is longer, because it lists the folder. `no_command_of_the_plugin_is_longer_than_the_shell_of_windows_reads` holds a limit of 7,500 bytes for each command.
 - The plugin has one more file, and the manifest records its digest as it does for each other file.

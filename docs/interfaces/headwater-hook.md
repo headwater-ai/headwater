@@ -185,7 +185,7 @@ The `write` and `review` entries say in one line that the engine did not run. Th
 
 The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The person and the model each read the line of `SessionStart`. The entry cannot read the payload with no engine, so each `write` entry holds the name of its own event. Claude Code drops an object that names another event than the one that ran. So with one object for both, the line of the entry after an edit was lost there ([#2890](https://github.com/headwater-ai/headwater/issues/2890)). The Copilot CLI reads the object after the edit and ignores the one before.
 
-`<line>` names the engine that is missing, or the path of an engine that has no `hook` verb. It then says what did not happen, and what to do.
+`<line>` names the engine that is missing, or the path of an engine that has no `hook` verb. It then says what did not happen, and what to do. For an engine with no such verb, an entry of a repository says to install the release that wrote the hook, or a later one. An entry of [the plugin](#the-entries-of-the-plugin) names no release, because the pin of a repository can refuse it. It says that the plugin needs an engine with that verb, and it gives [the command that updates the plugin](#what-the-plugin-says-at-the-start-of-a-session).
 
 **The declaration can state where the engine comes from, and the line for no engine then holds that text.** The key is `engine_source`, one top-level line of `.headwater/taxonomy.yml` ([HW-DR-0189](../decisions/0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md)). The entry reads the declaration of `hw_root` with `sh` alone. It reads the first line that starts with `engine_source:` at the first column, and no line that is indented. The line for no engine has three forms:
 
@@ -221,25 +221,52 @@ The entry can print a value that is on the line of the key, has at most 200 char
 
 **The plugin reads three lines of the declaration and runs none.** They are `engine`, `engine_label` and `engine_source`. Each value can come from anybody. The first two select a build of [one folder](#the-folder-of-engine-builds), and they select nothing outside it. The entry on `SessionStart` can also print them, in the class of characters that the text below gives for the pin. An entry of the plugin prints `engine_source` with no engine, as an entry of a repository does. The entry on `SessionStart` also prints it when the engine does not meet the pin. Three things bound that text. They are the character class, the length, and the fixed words before it that say whose text it is. HW-DR-0189 gives the reason for each.
 
-**The entry of the plugin on `SessionStart` also compares the engine.** With no engine, it prints the line of [the output with no engine](#the-output-with-no-engine), as the entry of a repository does. In a repository that pins an engine, that line also names the pin. When `.claude/settings.json` of the project holds that entry of a repository, the entry of the plugin prints nothing. So a session reads the line one time. A repository that selects `copilot-cli` holds that entry in `.github/hooks/headwater.json`. The entry of the plugin reads that file when `COPILOT_CLI` has a value, as item 3 above states. So a session there also reads the line one time. With an engine, what it compares depends on the pin: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
+#### What the plugin says at the start of a session
+
+**The entry of the plugin on `SessionStart` also compares the engine and the plugin with the pin.** With no engine, it prints the line of [the output with no engine](#the-output-with-no-engine), as the entry of a repository does. In a repository that pins an engine, that line also names the pin. When the plugin is outside the `engine` range of that pin, the line says that too. A `hw_no_engine_line` of the plugin decides its line alone, and the entry adds neither text to it. When `.claude/settings.json` of the project holds that entry of a repository, the entry of the plugin prints nothing. So a session reads the line one time. A repository that selects `copilot-cli` holds that entry in `.github/hooks/headwater.json`. The entry of the plugin reads that file when `COPILOT_CLI` has a value, as item 3 above states. So a session there also reads the line one time. With an engine, what it compares depends on the pin: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
 
 | The declaration | The engine that the hooks run | What the entry prints |
 |---|---|---|
 | states no pin | is of the version of the plugin | nothing |
 | states no pin | is of another version | the line that names both versions |
-| states a pin | meets each key that the declaration states | nothing |
-| states a pin | does not meet one of them | the line that names the pin |
+| states a pin | meets each key that the declaration states | nothing, when the plugin also fits. The line of the plugin, when it does not. |
+| states a pin | does not meet one of them | the line that names the pin. When the plugin does not fit, the same line says so. |
+| states a pin with a key that the entry cannot read | meets each key that the entry can read | the line of the plugin, when the plugin is outside a range that the entry can read. Else the neutral line, when the engine is not of the version of the plugin. |
 
-The version is the answer of `headwater --version`, so the comparison also works with an engine that has no `hook` verb. The label is the answer of `headwater --build-label`. The entry asks for it only when the declaration states a label. The entry compares each key that it can read, and one such key that the engine does not meet gives the line. When each key that it can read is met, a key that it cannot read makes the pin the same as no pin here. So does a host with no `awk` or no `tr`. The entry prints one object and exits 0:
+The version is the answer of `headwater --version`, so the comparison also works with an engine that has no `hook` verb. The label is the answer of `headwater --build-label`. The entry asks for it only when the declaration states a label. The entry compares each key that it can read, and one such key that the engine does not meet gives the line. The entry prints one object and exits 0:
 
 | Harness | What the entry prints on standard output |
 |---|---|
 | Claude Code | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` |
 | Copilot CLI | `{"additionalContext":"<line>"}` |
 
-**The line that names both versions** says what to do: install the engine of the plugin, or use the plugin that the engine wrote.
+**The plugin compares its own version with the pin.** That version is the one of the engine that wrote the folder. So the line comes also when the engine that runs is the right one, or has the version of the plugin ([#2987](https://github.com/headwater-ai/headwater/issues/2987)):
 
-**The line that names the pin** gives the keys with their values and the version that runs. It gives the label of that engine when the label is the difference. It then says where to put the engine. When the engine that runs is a build that the plugin took from [the folder](#the-folder-of-engine-builds), the line names the place of that build. The `PATH` comes after the folder, so an engine there does not replace it. With an engine from the `PATH`, the line names the `PATH` and the folder. It names the folder also when `HOME` is empty or is not an absolute path, and the plugin then reads only the `PATH`. When the plugin takes no build of the folder for the label, it names the `PATH` alone. That is a label that opens with a dot, a label that holds `..`, or an `engine_label` that the entry cannot read. When `lib.local.sh` of the plugin defines `hw_engine`, the line names no place and says to correct that function. The last text is the value of `engine_source`, after the words that say whose text it is. With no such key, it is the address of the public releases. When the entry cannot print that value, the line names the key and the file. The entry prints a value of the pin that has at most 200 characters. Each one is a letter or a digit of ASCII, a space, or one of `-.<>=`. In place of a value that it does not print, the line names the key and the file.
+| The declaration | The plugin does not fit when |
+|---|---|
+| states an `engine` range that the entry can read, with an `engine_label` or with none | its version is outside the range |
+| states `engine_label` alone, and the engine that runs has that label | its version is not the version of that engine |
+| states `engine_label` alone, and the engine that runs does not have it or gives no version | The entry cannot tell, and it says nothing of the plugin. |
+| states a range that the entry cannot read, or a label alone that it cannot read | The entry cannot tell, and it says nothing of the plugin but the neutral line. |
+
+**A label alone names one build, so the version of that build is the version to have.** The plugin records the version of its engine and no build label. So the entry does not see a plugin of the same version that another build wrote.
+
+**The line of the plugin** gives the keys with their values and the version of the plugin. For a label alone, it also gives the version of the engine that has the label. It then gives the command that updates the plugin.
+
+**The command that updates the plugin** is the one of the harness that runs the entry:
+
+| Harness | The command |
+|---|---|
+| Claude Code | `claude plugin marketplace update` and then `claude plugin update headwater` |
+| Copilot CLI | `copilot plugin update headwater` |
+
+Claude Code compares the plugin with its own copy of the marketplace, so the first command brings that copy up to date. Claude Code asks for a restart after the second. Each tool installs the plugin that the marketplace holds, also when that one has a lower version number. So the line says "When the marketplace of this plugin holds a plugin that fits". Until the marketplace holds one, the command does not help. A plugin that a person loads from a folder has no marketplace, so this command is not for it. A line that names an engine alone gives no such command, because an update of the plugin does not change the engine.
+
+**The neutral line** is for a pin that the entry cannot compare in full. The cause is a key that it cannot read, a declaration that it cannot open, or a host with no `awk` or no `tr`. The line gives the version of the plugin and the version of the engine. It says that the plugin could not compare the two with every key that can pin an engine. It names no engine to install, because the pin can refuse that engine. With no `awk`, the entry cannot tell whether the repository states a pin. So the neutral line then comes also in a repository that states none. When the two versions are the same text, no neutral line comes.
+
+**The line that names both versions** is for a repository with no pin. It says what to do: install the engine of the plugin, or use the plugin that the engine wrote. The command that updates the plugin comes last.
+
+**The line that names the pin** gives the keys with their values and the version that runs. It gives the label of that engine when the label is the difference. It then says where to put the engine. When the engine that runs is a build that the plugin took from [the folder](#the-folder-of-engine-builds), the line names the place of that build. The `PATH` comes after the folder, so an engine there does not replace it. With an engine from the `PATH`, the line names the `PATH` and the folder. It names the folder also when `HOME` is empty or is not an absolute path, and the plugin then reads only the `PATH`. When the plugin takes no build of the folder for the label, it names the `PATH` alone. That is a label that opens with a dot, a label that holds `..`, or an `engine_label` that the entry cannot read. When `lib.local.sh` of the plugin defines `hw_engine`, the line names no place and says to correct that function. When the plugin is outside the range, the sentences of the plugin come next. The last text is the value of `engine_source`, after the words that say whose text it is. With no such key, it is the address of the public releases. When the entry cannot print that value, the line names the key and the file. The entry prints a value of the pin that has at most 200 characters. Each one is a letter or a digit of ASCII, a space, or one of `-.<>=`. In place of a value that it does not print, the line names the key and the file.
 
 ### The folder of engine builds
 
